@@ -338,25 +338,36 @@ export const insightTools = [
   define({
     name: "claims_summary",
     description:
-      "Claims (buyers registering a genuine pack) over the last N days grouped by city or product, with how many buyers shared a phone for rewards. Never returns phone numbers.",
+      "Claims (buyers registering a genuine pack) over the last N days: totals for the whole period (including how many distinct loyalty members claimed), plus rows grouped by city or product. Never returns phone numbers.",
     schema: z.object({ days, groupBy: z.enum(["city", "product"]).default("city"), limit: limit(50, 15) }),
     async run(ctx, { days, groupBy, limit }) {
-      const rows = await Claim.aggregate<{ _id: unknown; claims: number; withPhone: number; points: number }>([
-        { $match: { brandId: ctx.brandId, createdAt: { $gte: since(ctx, days) } } },
-        {
-          $group: {
-            _id: groupBy === "city" ? "$city" : "$productId",
-            claims: { $sum: 1 },
-            withPhone: { $sum: { $cond: [{ $ifNull: ["$customerId", false] }, 1, 0] } },
-            points: { $sum: { $ifNull: ["$rewards.points", 0] } },
-          },
-        },
-        { $sort: { claims: -1 } },
-        { $limit: limit },
+      const match = { brandId: ctx.brandId, createdAt: { $gte: since(ctx, days) } };
+      const withPhone = { $sum: { $cond: [{ $ifNull: ["$customerId", false] }, 1, 0] } };
+      const points = { $sum: { $ifNull: ["$rewards.points", 0] } };
+      const [rows, totals] = await Promise.all([
+        Claim.aggregate<{ _id: unknown; claims: number; withPhone: number; points: number }>([
+          { $match: match },
+          { $group: { _id: groupBy === "city" ? "$city" : "$productId", claims: { $sum: 1 }, withPhone, points } },
+          { $sort: { claims: -1 } },
+          { $limit: limit },
+        ]),
+        // Totals come from all claims, not the top rows, so the model never has to add rows up.
+        Claim.aggregate<{ claims: number; withPhone: number; points: number; members: unknown[] }>([
+          { $match: match },
+          { $group: { _id: null, claims: { $sum: 1 }, withPhone, points, members: { $addToSet: "$customerId" } } },
+        ]),
       ]);
+      const t = totals[0];
       const n = groupBy === "product" ? await names(ctx, rows.map((r) => r._id), []) : null;
       return {
         period: { days },
+        // One loyalty member can claim several packs, so loyaltyMembers can be lower than registeredWithPhone.
+        totals: {
+          claims: t?.claims ?? 0,
+          registeredWithPhone: t?.withPhone ?? 0,
+          loyaltyMembers: t ? t.members.filter((m) => m != null).length : 0,
+          loyaltyPointsGranted: t?.points ?? 0,
+        },
         groupBy,
         rows: rows.map((r) => ({
           [groupBy]: n ? (n.product.get(String(r._id))?.name ?? "Unknown") : ((r._id as string | null) ?? "Unknown"),

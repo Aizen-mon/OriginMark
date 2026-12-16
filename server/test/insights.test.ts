@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Types } from "mongoose";
 import { openAiCompatibleClient, stripThinking, type AiClient, type AiHealth, type AiMessage, type AiReply } from "../src/lib/ai.js";
-import { Alert, Batch, Product, ScanEvent } from "../src/db/models.js";
+import { Alert, Batch, Claim, Product, ScanEvent } from "../src/db/models.js";
 import { runTool, toolDefinitions } from "../src/modules/insights/tools.js";
 import { ALICE, BOB, closeTestDb, connectTestDb, makeApp, resetDb } from "./helpers.js";
 
@@ -315,6 +315,24 @@ describe("insights tools", () => {
       result: { scans: number; warningScans: number; warningRatePct: number; catalogue: { unitsPrinted: number } };
     };
     expect(result).toMatchObject({ scans: 4, warningScans: 1, warningRatePct: 25, catalogue: { unitsPrinted: 3 } });
+  });
+
+  it("totals claims across all rows and counts each loyalty member once", async () => {
+    const api = makeApp();
+    const b = await makeBrand(api, ALICE, "Acme");
+    const member = new Types.ObjectId();
+    const other = new Types.ObjectId();
+    const claim = (city: string, customerId?: Types.ObjectId, points = 0) => ({
+      brandId: b.id, unitId: new Types.ObjectId(), productId: b.productId, city, ...(customerId ? { customerId } : {}), rewards: { points },
+    });
+    await Claim.insertMany([
+      claim("Pune", member, 100), claim("Pune", member, 100), claim("Delhi", other, 50), claim("Delhi"), claim("Goa"),
+    ]);
+    const { result } = (await runTool({ brandId: b.id, now: new Date() }, "claims_summary", { limit: 1 })) as {
+      result: { totals: Record<string, number>; rows: unknown[] };
+    };
+    expect(result.rows).toHaveLength(1);
+    expect(result.totals).toEqual({ claims: 5, registeredWithPhone: 3, loyaltyMembers: 2, loyaltyPointsGranted: 250 });
   });
 
   it("handles an unknown SKU", async () => {
