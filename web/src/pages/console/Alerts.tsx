@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, ShieldX, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, ShieldAlert, ShieldX, ShieldCheck } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorNote, PageHeader, Select, Spinner, TableSkeleton } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
@@ -76,7 +76,13 @@ function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boo
     <Card className="p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex gap-3">
-          {a.type === "forged_code" ? <ShieldX className="mt-0.5 text-red-600" size={18} /> : <AlertTriangle className="mt-0.5 text-amber-600" size={18} />}
+          {a.type === "forged_code" ? (
+            <ShieldX className="mt-0.5 shrink-0 text-red-600" size={18} />
+          ) : a.type === "post_claim_scan" ? (
+            <ShieldAlert className="mt-0.5 shrink-0 text-red-600" size={18} />
+          ) : (
+            <AlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={18} />
+          )}
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={t.tone}>{t.label}</Badge>

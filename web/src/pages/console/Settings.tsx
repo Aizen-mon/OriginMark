@@ -9,7 +9,7 @@ import { useBrand } from "./BrandLayout";
 export default function Settings() {
   const { brand, canEdit, reloadBrand } = useBrand();
   const api = useApi();
-  const [form, setForm] = useState({ name: brand.name, ...brand.settings });
+  const [form, setForm] = useState({ name: brand.name, supportEmail: "", supportPhone: "", ...brand.settings });
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
@@ -34,10 +34,23 @@ export default function Settings() {
         <Card>
           <form onSubmit={save} className="max-w-lg space-y-4">
             <Field label="Brand name" hint="Shown to shoppers on the scan page">
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} disabled={!canEdit} required minLength={2} maxLength={120} />
+              <Input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+                disabled={!canEdit}
+                required
+                minLength={2}
+                maxLength={120}
+              />
             </Field>
             <label className="flex items-start gap-3">
-              <input type="checkbox" className="mt-1" checked={form.phoneCapture} disabled={!canEdit} onChange={(e) => setForm({ ...form, phoneCapture: e.target.checked })} />
+              <input
+                type="checkbox"
+                className="mt-1"
+                checked={form.phoneCapture}
+                disabled={!canEdit}
+                onChange={(e) => setForm({ ...form, phoneCapture: e.target.checked })}
+              />
               <span>
                 <span className="block text-sm font-medium text-slate-700">Ask shoppers for a phone number when they claim</span>
                 <span className="block text-xs text-slate-500">
@@ -45,9 +58,42 @@ export default function Settings() {
                 </span>
               </span>
             </label>
-            <Field label="Alert when one code is scanned in this many cities" hint="2 catches copies fastest; raise it if packs travel with buyers">
-              <Input type="number" min={2} max={20} value={form.cityAlertThreshold} disabled={!canEdit} onChange={(e) => setForm({ ...form, cityAlertThreshold: Number(e.target.value) })} className="w-28" />
+            <Field
+              label="Alert when one code is scanned in this many cities"
+              hint="2 catches copies fastest; raise it if packs travel with buyers"
+            >
+              <Input
+                type="number"
+                min={2}
+                max={20}
+                value={form.cityAlertThreshold}
+                disabled={!canEdit}
+                onChange={(e) => setForm({ ...form, cityAlertThreshold: Number(e.target.value) })}
+                className="w-28"
+              />
             </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Support email" hint="Shown to shoppers when a scan looks wrong or a batch is recalled">
+                <Input
+                  type="email"
+                  value={form.supportEmail}
+                  maxLength={200}
+                  disabled={!canEdit}
+                  placeholder="care@yourbrand.com"
+                  onChange={(e) => setForm({ ...form, supportEmail: e.target.value })}
+                />
+              </Field>
+              <Field label="Support phone or WhatsApp">
+                <Input
+                  type="tel"
+                  value={form.supportPhone}
+                  maxLength={20}
+                  disabled={!canEdit}
+                  placeholder="+91 98765 43210"
+                  onChange={(e) => setForm({ ...form, supportPhone: e.target.value })}
+                />
+              </Field>
+            </div>
             {msg && (msg.ok ? <p className="text-sm text-brand-700">{msg.text}</p> : <ErrorNote message={msg.text} />)}
             {canEdit && (
               <Button type="submit" disabled={busy}>
@@ -123,17 +169,22 @@ function Team() {
           </Table>
         )}
         {isOwner && (
-          <form onSubmit={add} className="flex flex-wrap items-end gap-2">
-            <div className="min-w-64 flex-1">
-              <Field label="Add by Clerk user ID" hint="Your teammate signs up first and sends you their user ID (starts with user_)">
-                <Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="user_…" required />
-              </Field>
+          <form onSubmit={add} className="max-w-2xl">
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-56 flex-1">
+                <Field label="Add by Clerk user ID">
+                  <Input value={userId} onChange={(e) => setUserId(e.target.value)} placeholder="user_…" required />
+                </Field>
+              </div>
+              <div className="w-32 shrink-0">
+                <Select value={role} onChange={(e) => setRole(e.target.value as "admin" | "viewer")} aria-label="Role">
+                  <option value="viewer">Viewer</option>
+                  <option value="admin">Admin</option>
+                </Select>
+              </div>
+              <Button type="submit">Add</Button>
             </div>
-            <Select value={role} onChange={(e) => setRole(e.target.value as "admin" | "viewer")} className="w-32" aria-label="Role">
-              <option value="viewer">Viewer</option>
-              <option value="admin">Admin</option>
-            </Select>
-            <Button type="submit">Add</Button>
+            <p className="mt-1.5 text-xs text-slate-500">Your teammate signs up first and sends you their user ID (it starts with user_).</p>
           </form>
         )}
       </div>
@@ -144,7 +195,10 @@ function Team() {
 function SigningKeys() {
   const { brand } = useBrand();
   const api = useApi();
-  const { data } = useData(() => api.get<{ keys: { kid: string; publicKeyPem: string; active: boolean }[] }>(`/brands/${brand.id}/keys`), [brand.id]);
+  const { data } = useData(
+    () => api.get<{ keys: { kid: string; publicKeyPem: string; active: boolean }[] }>(`/brands/${brand.id}/keys`),
+    [brand.id],
+  );
   return (
     <Card>
       <h2 className="font-semibold">Signing key</h2>

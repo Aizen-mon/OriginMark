@@ -126,6 +126,14 @@ claims, loyalty members, copied codes, scans after a claim and forged codes. Sca
 run through the real scan and claim services, so the alerts are the ones live
 traffic would raise. It refuses to run when `NODE_ENV=production`.
 
+### "Sign in required" after signing in
+
+The API checks each Clerk sign-in token against its own clock. If your computer's
+clock is off by more than a minute, tokens look expired or not yet valid and every
+console page says your session could not be verified. Turn on "Set time
+automatically" in your OS settings. For a machine whose clock you can't fix, raise
+`CLERK_CLOCK_SKEW_MS` in `server/.env` (default 60000, max 300000).
+
 ### Testing the camera scanner on your phone
 
 Browsers only allow the camera on https (or on `localhost`). To try the scanner

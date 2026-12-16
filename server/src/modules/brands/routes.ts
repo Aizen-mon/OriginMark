@@ -14,6 +14,13 @@ const updateSettings = z.object({
   name: z.string().min(2).max(120).transform(cleanText).optional(),
   phoneCapture: z.boolean().optional(),
   cityAlertThreshold: z.number().int().min(2).max(20).optional(),
+  supportEmail: z.union([z.literal(""), z.email().max(200)]).optional(),
+  supportPhone: z
+    .string()
+    .trim()
+    .max(20)
+    .regex(/^(\+?[0-9][0-9 ()-]{6,18})?$/, "enter a phone number like +91 98765 43210")
+    .optional(),
 });
 const addMember = z.object({
   userId: z.string().regex(/^user_[A-Za-z0-9]{10,64}$/, "must be a Clerk user id"),
@@ -57,7 +64,9 @@ export function brandRoutes(deps: AppDeps): Router {
     if (input.name !== undefined) set.name = input.name;
     if (input.phoneCapture !== undefined) set["settings.phoneCapture"] = input.phoneCapture;
     if (input.cityAlertThreshold !== undefined) set["settings.cityAlertThreshold"] = input.cityAlertThreshold;
-    const brand = await Brand.findOneAndUpdate({ _id: req.brand!._id }, { $set: set }, { new: true }).lean();
+    if (input.supportEmail !== undefined) set["settings.supportEmail"] = input.supportEmail;
+    if (input.supportPhone !== undefined) set["settings.supportPhone"] = input.supportPhone;
+    const brand = await Brand.findOneAndUpdate({ _id: req.brand!._id }, { $set: set }, { returnDocument: "after" }).lean();
     res.json({ brand: { ...publicBrand(brand!), role: req.role } });
   });
 

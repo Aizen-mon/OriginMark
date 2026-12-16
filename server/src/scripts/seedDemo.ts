@@ -211,7 +211,7 @@ async function main() {
     name: "PureForm Nutrition",
     slug: DEMO_SLUG,
     createdBy: owner,
-    settings: { phoneCapture: true, cityAlertThreshold: 2 },
+    settings: { phoneCapture: true, cityAlertThreshold: 2, supportEmail: "care@pureform.example", supportPhone: "+91 80 4000 1234" },
   });
   const brandId = brand._id as Types.ObjectId;
   await Membership.create({ brandId, userId: owner, role: "owner" });
@@ -262,8 +262,12 @@ async function main() {
     const lo = Math.max(minAt, windowStart);
     return lo + Math.sqrt(rand()) * (now - DAY / 24 - lo);
   };
-  const later = (t: number, minHours: number, maxHours: number) =>
-    Math.min(t + (minHours + rand() * (maxHours - minHours)) * 3600_000, now - 60_000);
+  // A follow-up event some hours after t. Events that would land in the future are
+  // dropped (null) rather than clamped, so they don't all pile up at "a minute ago".
+  const later = (t: number, minHours: number, maxHours: number): number | null => {
+    const at = t + (minHours + rand() * (maxHours - minHours)) * 3600_000;
+    return at < now - 60_000 ? at : null;
+  };
 
   const scan = (code: string, at: number, city: City, device: string): Step => ({
     at,
@@ -328,38 +332,43 @@ async function main() {
       const t0 = when(batchStart);
 
       // A copied label: the same code turns up in other cities on other phones.
-      if (!b.recalled && copied < 7 && chance(0.06)) {
+      const push = (at: number | null, make: (at: number) => Step) => {
+        if (at === null) return false;
+        steps.push(make(at));
+        return true;
+      };
+
+      if (!b.recalled && copied < 7 && t0 < now - 4 * DAY && chance(0.06)) {
         copied++;
         steps.push(scan(u.code, t0, home, buyer));
         const seen = [home];
-        let t = t0;
-        for (let i = 0; i < 2 + Math.floor(rand() * 3); i++) {
+        let t: number | null = t0;
+        for (let i = 0; i < 2 + Math.floor(rand() * 3) && t !== null; i++) {
           const c = pickCity(seen);
           seen.push(c);
           t = later(t, 4, 72);
-          steps.push(scan(u.code, t, c, deviceId()));
+          push(t, (at) => scan(u.code, at, c, deviceId()));
         }
         continue;
       }
 
       steps.push(scan(u.code, t0, home, buyer));
       if (b.recalled) {
-        if (chance(0.3)) steps.push(scan(u.code, later(t0, 1, 48), home, buyer));
+        if (chance(0.3)) push(later(t0, 1, 48), (at) => scan(u.code, at, home, buyer));
         continue;
       }
-      if (chance(0.55)) {
-        const tc = later(t0, 0.02, 0.2);
+      const tc = chance(0.55) ? later(t0, 0.02, 0.2) : null;
+      if (tc !== null) {
         const phone = chance(0.75) ? pick(PHONES) : undefined;
         steps.push(claim(u.code, tc, home, buyer, phone));
-        if (chance(0.2)) steps.push(scan(u.code, later(tc, 24, 240), home, buyer));
+        if (chance(0.2)) push(later(tc, 24, 240), (at) => scan(u.code, at, home, buyer));
         // Someone else scans the claimed pack later: a refilled or resold tub.
         if (afterClaim < 5 && chance(0.04)) {
-          afterClaim++;
-          steps.push(scan(u.code, later(tc, 48, 400), pickCity([home]), deviceId()));
+          if (push(later(tc, 48, 400), (at) => scan(u.code, at, pickCity([home]), deviceId()))) afterClaim++;
         }
       } else if (chance(0.15)) {
         // Genuine second look in the same city by a friend or the shop.
-        steps.push(scan(u.code, later(t0, 1, 96), home, deviceId()));
+        push(later(t0, 1, 96), (at) => scan(u.code, at, home, deviceId()));
       }
     }
   }

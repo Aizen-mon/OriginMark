@@ -1,6 +1,21 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { AlertTriangle, BadgeCheck, Ban, Camera, CheckCircle2, FileCheck2, Gift, MapPin, PackageX, ShieldCheck, ShieldX, Star } from "lucide-react";
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Ban,
+  Camera,
+  CheckCircle2,
+  FileCheck2,
+  Gift,
+  Mail,
+  MapPin,
+  PackageX,
+  ShieldCheck,
+  Phone,
+  ShieldX,
+  Star,
+} from "lucide-react";
 import { Logo, LogoMark } from "@/components/Logo";
 import { Button, Card, Input, Skeleton, Spinner, cx } from "@/components/ui";
 import { ApiError, publicPost } from "@/lib/http";
@@ -36,8 +51,8 @@ const looks: Record<ScanStatus, Look> = {
     title: "This code was already claimed",
     text: (r) => (
       <>
-        Someone claimed this pack{r.claim?.city ? ` in ${r.claim.city}` : ""} on {formatDateTime(r.claim?.claimedAt)}. If you
-        just bought it, it may be a copy. Keep your receipt and contact {r.brand?.name ?? "the brand"}.
+        Someone claimed this pack{r.claim?.city ? ` in ${r.claim.city}` : ""} on {formatDateTime(r.claim?.claimedAt)}. If you just bought
+        it, it may be a copy. Keep your receipt and contact {r.brand?.name ?? "the brand"}.
       </>
     ),
   },
@@ -70,7 +85,11 @@ const toneCls = {
 const adviceFor: Partial<Record<ScanStatus, string[]>> = {
   invalid: ["Don't use the product", "Keep the receipt and packaging", "Report the seller to the brand"],
   already_claimed: ["Keep your receipt", "Check the seal and packaging", "Contact the brand with where you bought it"],
-  suspicious: ["Check the seal and packaging", "Compare with the earlier scans below", "Buy from the brand's own store or authorised sellers"],
+  suspicious: [
+    "Check the seal and packaging",
+    "Compare with the earlier scans below",
+    "Buy from the brand's own store or authorised sellers",
+  ],
   recalled: ["Stop using the product", "Contact the seller for a refund or replacement"],
 };
 
@@ -170,7 +189,14 @@ export default function ScanPage() {
 
 function ProductThumb({ name, imageUrl }: { name: string; imageUrl?: string }) {
   if (imageUrl) {
-    return <img src={imageUrl} alt="" className="h-16 w-16 flex-none rounded-2xl object-cover ring-1 ring-slate-200" referrerPolicy="no-referrer" />;
+    return (
+      <img
+        src={imageUrl}
+        alt=""
+        className="h-16 w-16 flex-none rounded-2xl object-cover ring-1 ring-slate-200"
+        referrerPolicy="no-referrer"
+      />
+    );
   }
   const initials = name
     .split(/\s+/)
@@ -213,6 +239,26 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
                 </li>
               ))}
             </ul>
+            {(result.brand?.support?.email || result.brand?.support?.phone) && (
+              <div className="mt-4 flex flex-wrap gap-2 border-t border-slate-100 pt-4">
+                {result.brand.support.phone && (
+                  <a
+                    href={`tel:${result.brand.support.phone.replace(/[^+0-9]/g, "")}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-sm font-medium text-white"
+                  >
+                    <Phone size={15} /> Call {result.brand.name}
+                  </a>
+                )}
+                {result.brand.support.email && (
+                  <a
+                    href={`mailto:${result.brand.support.email}?subject=${encodeURIComponent(`Scan problem: batch ${result.batch?.batchNumber ?? ""}, unit #${result.unit?.seq ?? ""}`)}`}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-2 text-sm font-medium text-slate-800"
+                  >
+                    <Mail size={15} /> Email support
+                  </a>
+                )}
+              </div>
+            )}
           </Card>
         )}
 
@@ -243,7 +289,9 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
         )}
 
         {result.product && (
-          <Card className={advice || result.canClaim || result.rewards?.mine ? undefined : "border-transparent shadow-lg shadow-slate-900/5"}>
+          <Card
+            className={advice || result.canClaim || result.rewards?.mine ? undefined : "border-transparent shadow-lg shadow-slate-900/5"}
+          >
             <div className="flex items-center gap-4">
               <ProductThumb name={result.product.name} imageUrl={result.product.imageUrl} />
               <div className="min-w-0">
@@ -252,7 +300,9 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
                 {result.product.category && <div className="text-sm text-slate-500">{result.product.category}</div>}
               </div>
             </div>
-            {result.product.description && <p className="mt-4 text-sm leading-relaxed whitespace-pre-line text-slate-600">{result.product.description}</p>}
+            {result.product.description && (
+              <p className="mt-4 text-sm leading-relaxed whitespace-pre-line text-slate-600">{result.product.description}</p>
+            )}
             <dl className="mt-4 divide-y divide-slate-100 rounded-xl bg-slate-50 px-4 text-sm">
               <Detail label="Batch" value={result.batch?.batchNumber} />
               <Detail label="Unit" value={result.unit ? `#${result.unit.seq}` : undefined} />
@@ -347,9 +397,8 @@ function PhoneConsent({
       />
       {phone.trim() && (
         <label className="flex items-start gap-2 text-xs text-slate-600">
-          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-          I agree the brand may store my number for warranty and rewards, and contact me about this product, offers and
-          safety notices.
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />I agree the brand may
+          store my number for warranty and rewards, and contact me about this product, offers and safety notices.
         </label>
       )}
     </div>
@@ -409,7 +458,10 @@ function ClaimCard({
             {needsPhone(offer) && (
               <p className="text-xs text-slate-500">
                 Add your phone to{" "}
-                {[offer?.warrantyMonths ? "activate the warranty" : "", offer?.loyaltyPoints ? "collect points" : ""].filter(Boolean).join(" and ")}.
+                {[offer?.warrantyMonths ? "activate the warranty" : "", offer?.loyaltyPoints ? "collect points" : ""]
+                  .filter(Boolean)
+                  .join(" and ")}
+                .
               </p>
             )}
             <PhoneConsent phone={phone} setPhone={setPhone} consent={consent} setConsent={setConsent} />
@@ -448,7 +500,12 @@ function MyRewardsCard({
     setBusy(true);
     setError(null);
     try {
-      const res = await publicPost<{ rewards: MyRewards }>("/claims/register", { code, deviceId: getDeviceId(), phone: phone.trim(), consent });
+      const res = await publicPost<{ rewards: MyRewards }>("/claims/register", {
+        code,
+        deviceId: getDeviceId(),
+        phone: phone.trim(),
+        consent,
+      });
       onRegistered(res.rewards);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't register");

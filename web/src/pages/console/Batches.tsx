@@ -15,7 +15,11 @@ export default function Batches() {
   const { brand, base, canEdit } = useBrand();
   const api = useApi();
   const { data, error, loading, reload } = useData(
-    () => Promise.all([api.get<{ batches: Batch[] }>(`/brands/${brand.id}/batches`), api.get<{ products: Product[] }>(`/brands/${brand.id}/products`)]),
+    () =>
+      Promise.all([
+        api.get<{ batches: Batch[] }>(`/brands/${brand.id}/batches`),
+        api.get<{ products: Product[] }>(`/brands/${brand.id}/products`),
+      ]),
     [brand.id],
   );
   const [mode, setMode] = useState<"none" | "create" | "import">("none");
@@ -30,7 +34,10 @@ export default function Batches() {
     setDownloading(`${b.id}:${kind}`);
     setActionError(null);
     try {
-      await api.download(`/brands/${brand.id}/batches/${b.id}/codes.${kind}`, `${kind === "pdf" ? "labels" : "codes"}-${b.batchNumber}.${kind}`);
+      await api.download(
+        `/brands/${brand.id}/batches/${b.id}/codes.${kind}`,
+        `${kind === "pdf" ? "labels" : "codes"}-${b.batchNumber}.${kind}`,
+      );
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Download failed");
     } finally {
@@ -42,12 +49,72 @@ export default function Batches() {
     const recalled = b.status !== "recalled";
     if (recalled && !window.confirm(`Recall batch ${b.batchNumber}? Shoppers who scan it will be told not to use it.`)) return;
     try {
-      await api.send("POST", `/brands/${brand.id}/batches/${b.id}/recall`, { recalled });
+      await api.send("POST", `/brands/${brand.id}/batches/${b.id}/recall`, {
+        recalled,
+      });
       await reload();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Couldn't update the batch");
     }
   }
+
+  const renderDates = (b: Batch) => (
+    <>
+      {b.mfgDate || b.expiryDate ? (
+        <>
+          Made {formatDate(b.mfgDate)}
+          <br />
+          Exp. {formatDate(b.expiryDate)}
+        </>
+      ) : (
+        "—"
+      )}
+    </>
+  );
+  const renderRewards = (b: Batch) => (
+    <>
+      {b.rewardOverride ? (
+        <span className="font-medium text-slate-800">{rewardSummary(b.rewardOverride)}</span>
+      ) : (
+        <span className="text-slate-500">
+          {rewardSummary(products.find((p) => p.id === b.productId)?.reward)}
+          <br />
+          (product default)
+        </span>
+      )}
+      {canEdit && (
+        <button className="mt-1 flex items-center gap-1 text-xs text-brand-700 underline" onClick={() => setEditingReward(b)}>
+          <Gift size={12} /> Edit
+        </button>
+      )}
+    </>
+  );
+  const renderStatus = (b: Batch) => (
+    <>
+      {b.status === "recalled" ? <Badge tone="red">Recalled</Badge> : <Badge tone="green">Active</Badge>}
+      {canEdit && (
+        <button className="mt-1 block text-xs text-slate-500 underline" onClick={() => toggleRecall(b)}>
+          {b.status === "recalled" ? "Undo recall" : "Recall"}
+        </button>
+      )}
+    </>
+  );
+  const renderCodes = (b: Batch) => (
+    <>
+      {canEdit ? (
+        <div className="flex gap-1">
+          <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "pdf")} disabled={!!downloading}>
+            <FileDown size={14} /> {downloading === `${b.id}:pdf` ? "…" : "PDF"}
+          </Button>
+          <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "csv")} disabled={!!downloading}>
+            <FileSpreadsheet size={14} /> {downloading === `${b.id}:csv` ? "…" : "CSV"}
+          </Button>
+        </div>
+      ) : (
+        <span className="text-xs text-slate-400">Admins only</span>
+      )}
+    </>
+  );
 
   return (
     <>
@@ -83,8 +150,23 @@ export default function Batches() {
             Batches belong to a product. Once it exists, create a batch here to get one signed code per unit.
           </EmptyState>
         )}
-        {mode === "create" && <CreateBatch products={products} onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
-        {mode === "import" && <ImportBatches onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
+        {mode === "create" && (
+          <CreateBatch
+            products={products}
+            onDone={async (saved) => {
+              setMode("none");
+              if (saved) await reload();
+            }}
+          />
+        )}
+        {mode === "import" && (
+          <ImportBatches
+            onDone={async (saved) => {
+              setMode("none");
+              if (saved) await reload();
+            }}
+          />
+        )}
         {editingReward && (
           <BatchReward
             batch={editingReward}
@@ -112,74 +194,69 @@ export default function Batches() {
           </EmptyState>
         )}
         {batchData && batchData.batches.length > 0 && (
-          <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Rewards", "Status", "Codes"]}>
-            {batchData.batches.map((b) => (
-              <tr key={b.id}>
-                <Td className="font-mono text-xs font-medium whitespace-nowrap text-slate-900">{b.batchNumber}</Td>
-                <Td>
-                  {b.productName}
-                  <div className="font-mono text-xs text-slate-400">{b.sku}</div>
-                </Td>
-                <Td className="tabular-nums">{b.quantity.toLocaleString()}</Td>
-                <Td className="tabular-nums">
-                  {b.unitsScanned.toLocaleString()}
-                  <div className="mt-1 h-1 w-14 overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (b.unitsScanned / b.quantity) * 100)}%` }} />
-                  </div>
-                </Td>
-                <Td className="tabular-nums">{b.unitsClaimed.toLocaleString()}</Td>
-                <Td className="text-xs whitespace-nowrap">
-                  {b.mfgDate || b.expiryDate ? (
-                    <>
-                      Made {formatDate(b.mfgDate)}
-                      <br />
-                      Exp. {formatDate(b.expiryDate)}
-                    </>
-                  ) : (
-                    "—"
-                  )}
-                </Td>
-                <Td className="text-xs">
-                  {b.rewardOverride ? (
-                    <span className="font-medium text-slate-800">{rewardSummary(b.rewardOverride)}</span>
-                  ) : (
-                    <span className="text-slate-500">
-                      {rewardSummary(products.find((p) => p.id === b.productId)?.reward)}
-                      <br />
-                      (product default)
-                    </span>
-                  )}
-                  {canEdit && (
-                    <button className="mt-1 flex items-center gap-1 text-xs text-brand-700 underline" onClick={() => setEditingReward(b)}>
-                      <Gift size={12} /> Edit
-                    </button>
-                  )}
-                </Td>
-                <Td>
-                  {b.status === "recalled" ? <Badge tone="red">Recalled</Badge> : <Badge tone="green">Active</Badge>}
-                  {canEdit && (
-                    <button className="mt-1 block text-xs text-slate-500 underline" onClick={() => toggleRecall(b)}>
-                      {b.status === "recalled" ? "Undo recall" : "Recall"}
-                    </button>
-                  )}
-                </Td>
-                <Td className="whitespace-nowrap">
-                  {canEdit ? (
-                    <div className="flex gap-1">
-                      <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "pdf")} disabled={!!downloading}>
-                        <FileDown size={14} /> {downloading === `${b.id}:pdf` ? "…" : "PDF"}
-                      </Button>
-                      <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "csv")} disabled={!!downloading}>
-                        <FileSpreadsheet size={14} /> {downloading === `${b.id}:csv` ? "…" : "CSV"}
-                      </Button>
+          <>
+            {/* Phones: one card per batch, so the download buttons are never off-screen. */}
+            <ul className="space-y-3 md:hidden">
+              {batchData.batches.map((b) => (
+                <li key={b.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="font-mono text-xs font-medium text-slate-900">{b.batchNumber}</div>
+                      <div className="mt-0.5 text-sm text-slate-800">{b.productName}</div>
                     </div>
-                  ) : (
-                    <span className="text-xs text-slate-400">Admins only</span>
-                  )}
-                </Td>
-              </tr>
-            ))}
-          </Table>
+                    <div className="shrink-0 text-right">{renderStatus(b)}</div>
+                  </div>
+                  <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+                    {[
+                      ["Units", b.quantity],
+                      ["Scanned", b.unitsScanned],
+                      ["Claimed", b.unitsClaimed],
+                    ].map(([k, v]) => (
+                      <div key={k} className="rounded-lg bg-slate-50 py-2">
+                        <dt className="text-[11px] text-slate-500">{k}</dt>
+                        <dd className="text-sm font-semibold tabular-nums text-slate-900">{Number(v).toLocaleString()}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <div className="mt-3 grid grid-cols-2 gap-3 text-xs text-slate-600">
+                    <div>{renderDates(b)}</div>
+                    <div>{renderRewards(b)}</div>
+                  </div>
+                  <div className="mt-3 border-t border-slate-100 pt-3">{renderCodes(b)}</div>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden md:block">
+              <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Rewards", "Status", "Codes"]}>
+                {batchData.batches.map((b) => (
+                  <tr key={b.id}>
+                    <Td className="font-mono text-xs font-medium whitespace-nowrap text-slate-900">{b.batchNumber}</Td>
+                    <Td>
+                      {b.productName}
+                      <div className="font-mono text-xs text-slate-400">{b.sku}</div>
+                    </Td>
+                    <Td className="tabular-nums">{b.quantity.toLocaleString()}</Td>
+                    <Td className="tabular-nums">
+                      {b.unitsScanned.toLocaleString()}
+                      <div className="mt-1 h-1 w-14 overflow-hidden rounded-full bg-slate-100">
+                        <div
+                          className="h-full rounded-full bg-brand-600"
+                          style={{
+                            width: `${Math.min(100, (b.unitsScanned / b.quantity) * 100)}%`,
+                          }}
+                        />
+                      </div>
+                    </Td>
+                    <Td className="tabular-nums">{b.unitsClaimed.toLocaleString()}</Td>
+                    <Td className="text-xs whitespace-nowrap">{renderDates(b)}</Td>
+                    <Td className="text-xs">{renderRewards(b)}</Td>
+                    <Td>{renderStatus(b)}</Td>
+                    <Td className="whitespace-nowrap">{renderCodes(b)}</Td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          </>
         )}
       </div>
     </>
@@ -189,7 +266,13 @@ export default function Batches() {
 function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved: boolean) => void }) {
   const { brand } = useBrand();
   const api = useApi();
-  const [form, setForm] = useState({ productId: products[0]?.id ?? "", batchNumber: "", quantity: 100, mfgDate: "", expiryDate: "" });
+  const [form, setForm] = useState({
+    productId: products[0]?.id ?? "",
+    batchNumber: "",
+    quantity: 100,
+    mfgDate: "",
+    expiryDate: "",
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -227,10 +310,24 @@ function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved
             </Select>
           </Field>
           <Field label="Batch number">
-            <Input value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: e.target.value })} required maxLength={64} pattern="[A-Za-z0-9._/\-]+" placeholder="WPI-2612-A" />
+            <Input
+              value={form.batchNumber}
+              onChange={(e) => setForm({ ...form, batchNumber: e.target.value })}
+              required
+              maxLength={64}
+              pattern="[A-Za-z0-9._/\-]+"
+              placeholder="WPI-2612-A"
+            />
           </Field>
           <Field label="Units (one code each)" hint={`Up to ${MAX_UNITS.toLocaleString()} per batch`}>
-            <Input type="number" min={1} max={MAX_UNITS} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} required />
+            <Input
+              type="number"
+              min={1}
+              max={MAX_UNITS}
+              value={form.quantity}
+              onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })}
+              required
+            />
           </Field>
           <Field label="Manufactured (optional)">
             <Input type="date" value={form.mfgDate} onChange={(e) => setForm({ ...form, mfgDate: e.target.value })} />
@@ -293,8 +390,8 @@ function ImportBatches({ onDone }: { onDone: (saved: boolean) => void }) {
       ) : (
         <form onSubmit={submit} className="mt-3 space-y-3">
           <p className="text-sm text-slate-600">
-            Columns: <code>sku,batch_number,quantity,mfg_date,expiry_date</code>. Dates are optional, as YYYY-MM-DD. Every row is
-            checked before anything is created.
+            Columns: <code>sku,batch_number,quantity,mfg_date,expiry_date</code>. Dates are optional, as YYYY-MM-DD. Every row is checked
+            before anything is created.
           </p>
           <input type="file" accept=".csv,text/csv" onChange={pick} className="block text-sm" />
           {csv && <pre className="max-h-40 overflow-auto rounded-lg bg-slate-50 p-3 text-xs">{csv.slice(0, 2000)}</pre>}
@@ -321,7 +418,9 @@ function BatchReward({ batch, productReward, onDone }: { batch: Batch; productRe
     setBusy(true);
     setError(null);
     try {
-      await api.send("PUT", `/brands/${brand.id}/batches/${batch.id}/reward`, { rewardOverride: override ? reward : null });
+      await api.send("PUT", `/brands/${brand.id}/batches/${batch.id}/reward`, {
+        rewardOverride: override ? reward : null,
+      });
       onDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save");

@@ -160,7 +160,11 @@ export async function recordScan(code: string, ctx: ScanContext) {
 
   return {
     status,
-    brand: { name: brand.name, phoneCapture: !!brand.settings?.phoneCapture || rewards.needsPhone },
+    brand: {
+      name: brand.name,
+      phoneCapture: !!brand.settings?.phoneCapture || rewards.needsPhone,
+      support: { email: brand.settings?.supportEmail || null, phone: brand.settings?.supportPhone || null },
+    },
     rewards: { offer: rewards.offer, mine: rewards.mine },
     // The product's reward config (incl. certificate link) is never public; see `rewards`.
     product: (({ reward: _reward, ...rest }) => rest)(serializeProduct(product)),
@@ -227,7 +231,7 @@ async function registerCustomer(brandId: Types.ObjectId, phone: string, points: 
       $inc: { points, claims: 1 },
       $set: { lastClaimAt: now },
     },
-    { upsert: true, new: true },
+    { upsert: true, returnDocument: "after" },
   ).lean();
 }
 
@@ -273,7 +277,7 @@ export async function claimUnit(
   const claimed = await Unit.findOneAndUpdate(
     { _id: unit._id, claimedAt: { $exists: false } },
     { $set: { claimedAt: new Date(), claimCity: city, claimDeviceHash: deviceHash } },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   if (!claimed) throw conflict("This product was already claimed");
 
@@ -327,7 +331,7 @@ export async function registerClaim(
         rewards: granted,
       },
     },
-    { new: true },
+    { returnDocument: "after" },
   ).lean();
   return { rewards: claimRewardsView(claim!, customer) };
 }

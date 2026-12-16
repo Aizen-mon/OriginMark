@@ -89,7 +89,7 @@ export function productRoutes(): Router {
     const product = await Product.findOneAndUpdate(
       { ...brandScope(req), _id: idParam(req.params.productId) },
       { $set: input },
-      { new: true },
+      { returnDocument: "after" },
     ).lean();
     if (!product) throw notFound("Product");
     res.json({ product: serializeProduct(product) });
