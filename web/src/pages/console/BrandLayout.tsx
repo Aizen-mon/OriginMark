@@ -1,3 +1,4 @@
+import { NETWORK_ERROR } from "@/lib/http";
 import { NavLink, Outlet, useOutletContext, useParams, Link, useLocation } from "react-router";
 import { UserButton } from "@clerk/react";
 import { Bell, Boxes, Camera, ChevronsUpDown, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
@@ -72,13 +73,22 @@ export default function BrandLayout() {
 
   if (loading && !data) return <LayoutSkeleton />;
   if (error || !data) {
+    const isNetwork = !!error && (error === NETWORK_ERROR || error.startsWith("Something went wrong"));
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
         <Logo />
-        <p className="text-sm text-slate-600">{error ?? "This workspace doesn't exist, or you don't have access to it."}</p>
-        <Link to="/app?all">
-          <Button variant="secondary">Back to your workspaces</Button>
-        </Link>
+        <h1 className="text-lg font-semibold text-slate-900">{isNetwork ? "Can't connect" : "Workspace not available"}</h1>
+        <p className="max-w-sm text-sm text-slate-600">
+          {isNetwork
+            ? error
+            : "This workspace doesn't exist, or you don't have access to it. If a teammate invited you, open the link from their email."}
+        </p>
+        <div className="flex gap-2">
+          {isNetwork && <Button onClick={reload}>Try again</Button>}
+          <Link to="/app?all">
+            <Button variant="secondary">Back to your workspaces</Button>
+          </Link>
+        </div>
       </div>
     );
   }

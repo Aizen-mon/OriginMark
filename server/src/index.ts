@@ -4,6 +4,8 @@ import { connectDb } from "./db/connect.js";
 import { createApp } from "./app.js";
 import { clerkAuthProvider } from "./middleware/auth.js";
 import { makeGeoResolver } from "./lib/geo.js";
+import { makeOtpSender } from "./lib/sms.js";
+import { makeMailer } from "./lib/email.js";
 
 async function main() {
   const env = loadEnv();
@@ -12,7 +14,10 @@ async function main() {
     env,
     auth: clerkAuthProvider(env.CLERK_PUBLISHABLE_KEY, env.CLERK_SECRET_KEY, env.CLERK_CLOCK_SKEW_MS),
     geo: makeGeoResolver(env.GEO_PROVIDER),
+    otp: makeOtpSender(env),
+    mailer: makeMailer(env),
   });
+  console.log(`Phone verification: ${env.SMS_PROVIDER}. Invite email: ${env.EMAIL_PROVIDER}.`);
   app.listen(env.PORT, () => {
     console.log(`${env.APP_NAME} API listening on :${env.PORT}`);
   });

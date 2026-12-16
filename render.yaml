@@ -29,3 +29,17 @@ services:
         generateValue: true
       - key: HASH_PEPPER
         generateValue: true
+      - key: APP_BASE_URL
+        sync: false
+      - key: SMS_PROVIDER
+        value: msg91
+      - key: MSG91_AUTH_KEY
+        sync: false
+      - key: MSG91_TEMPLATE_ID
+        sync: false
+      - key: EMAIL_PROVIDER
+        value: resend
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false

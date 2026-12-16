@@ -76,7 +76,7 @@ export default function Products() {
         }
       />
       <div className="space-y-4">
-        <ErrorNote message={error ?? actionError} />
+        <ErrorNote message={error ?? actionError} onRetry={error ? reload : undefined} />
         {draft && (
           <ProductForm
             initial={draft}

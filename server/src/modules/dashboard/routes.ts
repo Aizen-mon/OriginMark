@@ -5,10 +5,11 @@ import { brandScope, requireMembership } from "../../middleware/tenant.js";
 import { query } from "../../middleware/validate.js";
 
 const rangeQuery = z.object({ days: z.coerce.number().int().min(1).max(365).default(30) });
-const WARNING_RESULTS: ("already_claimed" | "suspicious" | "invalid_signature")[] = [
+const WARNING_RESULTS: ("already_claimed" | "suspicious" | "invalid_signature" | "revoked_key")[] = [
   "already_claimed",
   "suspicious",
   "invalid_signature",
+  "revoked_key",
 ];
 
 export function dashboardRoutes(): Router {

@@ -1,5 +1,5 @@
 import type { NextFunction, Request, RequestHandler, Response } from "express";
-import { clerkMiddleware, getAuth } from "@clerk/express";
+import { clerkMiddleware, createClerkClient, getAuth } from "@clerk/express";
 import { HttpError } from "../lib/errors.js";
 
 /**
@@ -9,6 +9,8 @@ import { HttpError } from "../lib/errors.js";
 export interface AuthProvider {
   middleware: RequestHandler;
   getUserId(req: Request): string | null;
+  /** The user's verified email addresses, lowercased. Used to match invites. */
+  getVerifiedEmails(userId: string): Promise<string[]>;
 }
 
 /**
@@ -21,9 +23,14 @@ export function clerkAuthProvider(
   secretKey?: string,
   clockSkewInMs = 60_000,
 ): AuthProvider {
+  const clerk = createClerkClient({ publishableKey, secretKey });
   return {
     middleware: clerkMiddleware({ publishableKey, secretKey, clockSkewInMs }),
     getUserId: (req) => getAuth(req).userId ?? null,
+    async getVerifiedEmails(userId) {
+      const user = await clerk.users.getUser(userId);
+      return user.emailAddresses.filter((e) => e.verification?.status === "verified").map((e) => e.emailAddress.toLowerCase());
+    },
   };
 }
 

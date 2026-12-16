@@ -141,7 +141,7 @@ export default function Dashboard() {
   const { brand, base } = useBrand();
   const api = useApi();
   const [days, setDays] = useState(30);
-  const { data, error } = useData(
+  const { data, error, reload } = useData(
     () =>
       Promise.all([
         api.get<DashboardData>(`/brands/${brand.id}/dashboard?days=${days}`),
@@ -168,7 +168,7 @@ export default function Dashboard() {
           </Select>
         }
       />
-      <ErrorNote message={error} />
+      <ErrorNote message={error} onRetry={reload} />
       {!d && !error && <DashboardSkeleton />}
       {d && (
         <div className="space-y-6">

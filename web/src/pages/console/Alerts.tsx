@@ -43,7 +43,7 @@ export default function Alerts() {
         }
       />
       <div className="space-y-3">
-        <ErrorNote message={error ?? actionError} />
+        <ErrorNote message={error ?? actionError} onRetry={error ? reload : undefined} />
         {loading && !data && <TableSkeleton rows={3} />}
         {data && data.alerts.length === 0 && (
           <EmptyState icon={ShieldCheck} title={status === "open" ? "All clear" : `No ${status === "all" ? "" : status} alerts`}>

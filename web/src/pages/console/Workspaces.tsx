@@ -11,7 +11,7 @@ import type { Brand } from "@/lib/types";
 export default function Workspaces() {
   const api = useApi();
   const navigate = useNavigate();
-  const { data, error, loading } = useData(() => api.get<{ brands: Brand[] }>("/me/brands"), []);
+  const { data, error, loading, reload } = useData(() => api.get<{ brands: Brand[] }>("/me/brands"), []);
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export default function Workspaces() {
         </div>
       </header>
       <main className="mx-auto max-w-3xl space-y-8 px-6 py-10">
-        <ErrorNote message={error} />
+        <ErrorNote message={error} onRetry={reload} />
         {loading && !data && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Skeleton className="h-20 rounded-2xl" />
