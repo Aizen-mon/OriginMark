@@ -17,6 +17,7 @@ import {
   Star,
 } from "lucide-react";
 import { Logo, LogoMark } from "@/components/Logo";
+import { PurchaseReportCard } from "@/components/PurchaseReport";
 import { Button, Card, Input, Skeleton, Spinner, cx } from "@/components/ui";
 import { ApiError, publicPost } from "@/lib/http";
 import { getDeviceId } from "@/lib/device";
@@ -269,6 +270,8 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
           </Card>
         )}
 
+        {result.unit && (result.status === "suspicious" || result.status === "already_claimed") && <PurchaseReportCard code={code} urgent brandName={result.brand?.name} />}
+
         {result.canClaim && result.status !== "already_claimed" && (
           <ClaimCard
             code={code}
@@ -327,6 +330,8 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
             </dl>
           </Card>
         )}
+
+        {result.unit && ["first_scan", "repeat_scan", "claimed_by_you"].includes(result.status) && <PurchaseReportCard code={code} urgent={false} brandName={result.brand?.name} />}
 
         {result.previousScans && result.previousScans.length > 0 && (
           <Card>

@@ -91,6 +91,20 @@ of codes are stored. `SMS_PROVIDER` picks the sender:
 | `twilio` | Other countries. `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` (a number or Messaging Service SID). |
 | `off` | No verification: rewards are granted as soon as a number is entered. |
 
+### Fake seller tracking
+
+After a scan, shoppers are asked "Where did you buy this?". On a genuine scan the question is optional and folded away; when the scan warns that the code looks copied or was claimed by someone else, it opens straight away. The shopper picks the marketplace (Amazon, Flipkart, Meesho, a gym, an Instagram seller and so on), and can add the seller's name, a link to the listing, the price and a photo of the bill.
+
+- Answers are grouped per seller. Spelling variants ("Muscle-Store India", "muscle store india") and seller links (`amazon.in/sp?seller=...`) land on the same seller. Gyms and pharmacies are also split by city.
+- Each seller gets a **suspicion score** from 0 to 100. It rises with the share of reports where the pack already looked copied at scan time and the share of that seller's packs that later raised an alert. It is damped when there are only a few reports.
+- In **Sellers** in the console, admins mark each seller as authorized, suspicious or takedown, add a note, view receipts and export a CSV to attach to marketplace takedown requests.
+- **AI triage** on the Sellers page reads the evidence for every seller still awaiting review and groups entries that look like the same shop under different names, links or marketplaces (which exact matching misses, such as "MuscleStore India" on Amazon and "Muscle Store Official" on Flipkart). Each group gets a priority, a reason that cites the numbers, and a next step: request a takedown, investigate, keep watching, or confirm it's an authorized reseller. It uses the same free local model as Ask OriginMark, and it only reads: admins still set each seller's status.
+  - The model sees sellers as short refs (S1, S2…) built from this brand's records only, with counts, cities, products and median price against the typical price. No database ids, phones or receipt images are sent. Its answer is validated, and refs it wasn't given are dropped.
+  - If the model is off, unreachable or replies in the wrong format (after one retry), the page falls back to built-in rules (exact name matches across marketplaces, priority from the score) and says so.
+
+  ![Seller triage](docs/qa/seller-triage.jpg)
+- One report per pack and phone: sending again updates the answer. Receipt photos are shrunk in the browser (max 1280 px JPEG, which also drops EXIF location), checked to be real images on the server, and only visible to the brand's team.
+
 ### Team and signing keys
 
 **Invites.** Owners invite teammates by email from Settings, as admin or viewer.
@@ -105,6 +119,64 @@ verified in Resend (`EMAIL_FROM`).
 codes already printed keep verifying, so nothing needs reprinting. If an old key
 leaks, "Revoke" makes every code it signed show "Not a genuine code" (you type the
 key id to confirm, and it can't be undone).
+
+### Ask OriginMark (AI insights assistant)
+
+A chat page in the console ("Ask OriginMark") where brand teams ask questions in
+plain words, such as "Where are fakes rising this month?" or "Which batches are
+being copied the most?". An AI model answers by calling a small set of read-only
+queries over that brand's own scans, alerts, claims, regions, batches and
+products, then explains the numbers and suggests a next step.
+
+![Insights assistant](docs/qa/insights-assistant.jpg)
+
+**It's free.** The assistant runs an open-source model on your own machine or
+server with [Ollama](https://ollama.com). No paid API or key is needed.
+
+**Setup (5 minutes):**
+
+1. Install Ollama from [ollama.com/download](https://ollama.com/download) (Windows,
+   macOS, Linux). It starts in the background and listens on `http://localhost:11434`.
+2. Download a model that supports tool calling: `ollama pull qwen3:8b`
+3. In `server/.env` keep the defaults: `AI_PROVIDER=ollama`,
+   `AI_BASE_URL=http://localhost:11434`, `AI_MODEL=qwen3:8b`. Restart the API. The
+   log says `Insights assistant: qwen3:8b via Ollama. Ready.`
+
+**Hardware.** Pick the model to fit the machine that runs Ollama:
+
+| Model | Download | Free RAM needed | Notes |
+|---|---|---|---|
+| `qwen3:8b` (default) | ~5 GB | ~8 GB | Good answers. A few seconds per answer with a GPU, roughly 20 to 60 seconds on a laptop CPU. |
+| `qwen3:4b` | ~2.5 GB | ~4 GB | For smaller machines; answers are less careful. |
+| `qwen3:14b` | ~9 GB | ~16 GB | Better answers if you have a GPU with 12 GB+ or lots of RAM. |
+
+Any Ollama model with tool calling works; change `AI_MODEL` and pull it.
+
+**Hosting.** The model must run somewhere the API can reach. Render's and most
+small cloud plans don't have the memory for it, so either run Ollama on your own
+PC or a spare machine and point `AI_BASE_URL` at it (over a private network or a
+tunnel such as Tailscale), or rent a server with 8 GB+ RAM. Set `AI_PROVIDER=off`
+to hide the assistant. If the model isn't reachable or isn't pulled, the page says
+exactly that and the rest of the console works as normal.
+
+**Other providers.** `AI_PROVIDER=openai` talks to any OpenAI-compatible server with
+tool calling (LM Studio, llama.cpp server, vLLM), with `AI_API_KEY` if it needs
+one. Adding another provider means implementing the small `AiClient` interface in
+`server/src/lib/ai.ts`.
+
+- **Tenant safety.** The brand comes from the signed-in member's workspace, never
+  from the model. No tool takes a brand, user or record id; every query starts with
+  that brand's id; tool input from the model is validated with zod, so it can only
+  narrow a query. Tests check that another brand's cities and alerts never reach
+  the model.
+- **Privacy.** Tools return counts, names, cities and dates only: no phone
+  numbers, device or IP hashes, or keys. With Ollama, no data leaves your servers.
+- **Read only.** The assistant can't acknowledge alerts, recall batches or change
+  anything; it points to the right page instead.
+- **Limits.** At most 6 model calls per question and 20 questions per user per
+  minute. Each answer lists which lookups it used.
+- Code: `server/src/modules/insights/` (tools, the tool-use loop, routes),
+  `server/src/lib/ai.ts` (model client) and `web/src/pages/console/Insights.tsx`.
 
 ## Project layout
 
@@ -212,7 +284,7 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
   them anywhere they're still used, and consider purging them from history.
 - **CORS** allows only the origins in `CORS_ORIGINS`; production refuses `*`.
 - **Rate limits**: 30 requests/min per IP on public scan endpoints, 300/min per
-  signed-in user elsewhere. Set `TRUST_PROXY=1` behind a CDN so limits use the
+  signed-in user elsewhere, and 20 questions/min per user to the insights assistant. Set `TRUST_PROXY=1` behind a CDN so limits use the
   real client IP.
 - **Input handling**: every request body and query is parsed with zod into plain
   values before it reaches MongoDB, so operator injection (`{"$gt": ""}`) and
@@ -240,6 +312,16 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 
 ## Not in v1 (planned)
 
-- Blockchain anchoring and AI fraud scoring (deliberately left out for now)
+- Blockchain anchoring (deliberately left out for now)
+- **Trained fraud model.** Learn normal scan patterns per brand and flag unusual
+  ones. Needs real scan history from pilots first; until then fraud scoring is
+  rule-based and built so a model can plug in later.
+- **Fake packaging check.** A buyer photographs the pack and an image model spots
+  print, colour or font differences. Needs a few hundred real and fake photos per
+  brand to train.
+- **Reading receipt photos.** Triage counts receipts but can't read them yet. A
+  local vision model (for example `qwen2.5vl` in Ollama) could pull the seller name,
+  date and price off each bill.
 - SMS/WhatsApp follow-ups to consented customers
+- Matching seller reports to live marketplace listings automatically
 - Redeeming loyalty points (today brands see balances and export them)

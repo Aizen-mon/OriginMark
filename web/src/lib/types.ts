@@ -132,3 +132,60 @@ export interface ScanResult {
   claim?: { claimedAt: string; city: string | null } | null;
   canClaim?: boolean;
 }
+
+export type InsightsStatus = { enabled: true; model: string } | { enabled: false; model?: string; message: string };
+
+export interface InsightsReply {
+  reply: string;
+  toolCalls: { tool: string; input: unknown; ok: boolean }[];
+  stopped?: "limit";
+}
+
+export type SellerStatus = "unreviewed" | "authorized" | "suspicious" | "blocked";
+
+export interface Seller {
+  id: string;
+  marketplace: string;
+  marketplaceLabel: string;
+  name: string | null;
+  url: string | null;
+  status: SellerStatus;
+  note: string | null;
+  reports: number;
+  warningReports: number;
+  flaggedUnits: number;
+  /** 0..100: how strongly shopper reports point at this seller selling copies. */
+  score: number;
+  cities: string[];
+  firstReportAt: string | null;
+  lastReportAt: string | null;
+}
+
+export interface SellerReport {
+  id: string;
+  productName: string;
+  batchNumber: string;
+  city: string | null;
+  price: number | null;
+  scanStatus: string;
+  warning: boolean;
+  packFlagged: boolean;
+  receiptId: string | null;
+  reportedAt: string;
+}
+
+export interface SellerTriage {
+  source: "ai" | "rules";
+  model: string | null;
+  note?: string;
+  summary: string;
+  sellersConsidered: number;
+  generatedAt: string;
+  groups: {
+    sellers: { id: string; name: string | null; marketplaceLabel: string; status: SellerStatus; score: number; reports: number }[];
+    likelySameSeller: boolean;
+    priority: "high" | "medium" | "low";
+    reason: string;
+    suggestedAction: "request_takedown" | "investigate" | "watch" | "check_if_authorized";
+  }[];
+}
