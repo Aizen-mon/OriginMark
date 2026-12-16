@@ -1,8 +1,8 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router";
-import { FileDown, FileSpreadsheet, Gift, Plus, Upload, X } from "lucide-react";
+import { Boxes, FileDown, FileSpreadsheet, Gift, Package, Plus, Upload, X } from "lucide-react";
 import { RewardFields, rewardSummary } from "@/components/RewardFields";
-import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Table, Td } from "@/components/ui";
+import { Badge, Button, Card, EmptyState, ErrorNote, Field, Input, PageHeader, Select, Table, TableSkeleton, Td } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import { formatDate } from "@/lib/format";
@@ -71,9 +71,17 @@ export default function Batches() {
       <div className="space-y-4">
         <ErrorNote message={error ?? actionError} />
         {data && !products.length && (
-          <Empty>
-            Add a <Link to={`${base}/products`} className="text-emerald-700 underline">product</Link> first, then create batches for it.
-          </Empty>
+          <EmptyState
+            icon={Package}
+            title="Add a product first"
+            action={
+              <Link to={`${base}/products`}>
+                <Button>Add a product</Button>
+              </Link>
+            }
+          >
+            Batches belong to a product. Once it exists, create a batch here to get one signed code per unit.
+          </EmptyState>
         )}
         {mode === "create" && <CreateBatch products={products} onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
         {mode === "import" && <ImportBatches onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
@@ -87,19 +95,38 @@ export default function Batches() {
             }}
           />
         )}
-        {loading && !data && <Spinner />}
-        {batchData && batchData.batches.length === 0 && products.length > 0 && mode === "none" && <Empty>No batches yet.</Empty>}
+        {loading && !data && <TableSkeleton />}
+        {batchData && batchData.batches.length === 0 && products.length > 0 && mode === "none" && (
+          <EmptyState
+            icon={Boxes}
+            title="No batches yet"
+            action={
+              canEdit && (
+                <Button onClick={() => setMode("create")}>
+                  <Plus size={16} /> Create your first batch
+                </Button>
+              )
+            }
+          >
+            A batch is one production run. You choose how many units, and each gets its own code to print.
+          </EmptyState>
+        )}
         {batchData && batchData.batches.length > 0 && (
           <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Rewards", "Status", "Codes"]}>
             {batchData.batches.map((b) => (
               <tr key={b.id}>
-                <Td className="font-mono text-xs font-medium text-slate-900">{b.batchNumber}</Td>
+                <Td className="font-mono text-xs font-medium whitespace-nowrap text-slate-900">{b.batchNumber}</Td>
                 <Td>
                   {b.productName}
                   <div className="font-mono text-xs text-slate-400">{b.sku}</div>
                 </Td>
                 <Td className="tabular-nums">{b.quantity.toLocaleString()}</Td>
-                <Td className="tabular-nums">{b.unitsScanned.toLocaleString()}</Td>
+                <Td className="tabular-nums">
+                  {b.unitsScanned.toLocaleString()}
+                  <div className="mt-1 h-1 w-14 overflow-hidden rounded-full bg-slate-100">
+                    <div className="h-full rounded-full bg-brand-600" style={{ width: `${Math.min(100, (b.unitsScanned / b.quantity) * 100)}%` }} />
+                  </div>
+                </Td>
                 <Td className="tabular-nums">{b.unitsClaimed.toLocaleString()}</Td>
                 <Td className="text-xs whitespace-nowrap">
                   {b.mfgDate || b.expiryDate ? (
@@ -123,7 +150,7 @@ export default function Batches() {
                     </span>
                   )}
                   {canEdit && (
-                    <button className="mt-1 flex items-center gap-1 text-xs text-emerald-700 underline" onClick={() => setEditingReward(b)}>
+                    <button className="mt-1 flex items-center gap-1 text-xs text-brand-700 underline" onClick={() => setEditingReward(b)}>
                       <Gift size={12} /> Edit
                     </button>
                   )}

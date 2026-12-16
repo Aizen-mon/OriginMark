@@ -317,7 +317,7 @@ describe("dashboard", () => {
     await api.post("/api/public/scans").set({ "x-test-city": "Goa" }).send({ code: codes[0], deviceId: "deviceCCCCCCCCCCCCCC" });
 
     const d = (await api.get(`/api/brands/${brand.id}/dashboard?days=7`).set(as(ALICE)).expect(200)).body;
-    expect(d.totals).toMatchObject({ units: 5, batches: 1, scans: 3, warnings: 1, openAlerts: 1 });
+    expect(d.totals).toMatchObject({ products: 1, scansAllTime: 3, units: 5, batches: 1, scans: 3, warnings: 1, openAlerts: 1 });
     expect(d.byCity[0]).toMatchObject({ city: "Pune", scans: 2, warnings: 0 });
     expect(d.byCity.find((c: { city: string }) => c.city === "Goa").warnings).toBe(1);
     expect(d.hotspots).toEqual([{ lat: 18.5, lng: 73.9, scans: 2, warnings: 0, city: "Pune" }]);

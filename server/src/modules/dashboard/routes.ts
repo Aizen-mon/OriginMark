@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Alert, Batch, Claim, ScanEvent, Unit } from "../../db/models.js";
+import { Alert, Batch, Claim, Product, ScanEvent, Unit } from "../../db/models.js";
 import { brandScope, requireMembership } from "../../middleware/tenant.js";
 import { query } from "../../middleware/validate.js";
 
@@ -20,7 +20,9 @@ export function dashboardRoutes(): Router {
     const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
     const inRange = { ...scope, at: { $gte: since } };
 
-    const [units, batches, scans, warnings, claims, openAlerts, byCity, byDay, hotspots] = await Promise.all([
+    const [products, scansAllTime, units, batches, scans, warnings, claims, openAlerts, byCity, byDay, hotspots] = await Promise.all([
+      Product.countDocuments(scope),
+      ScanEvent.countDocuments(scope),
       Unit.countDocuments(scope),
       Batch.countDocuments(scope),
       ScanEvent.countDocuments(inRange),
@@ -68,7 +70,7 @@ export function dashboardRoutes(): Router {
 
     res.json({
       range: { days, since },
-      totals: { units, batches, scans, warnings, claims, openAlerts },
+      totals: { products, scansAllTime, units, batches, scans, warnings, claims, openAlerts },
       byCity: byCity.map((c) => ({
         city: c._id.city ?? "Unknown",
         country: c._id.country ?? null,

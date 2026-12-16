@@ -5,6 +5,7 @@ export interface Brand {
   name: string;
   slug: string;
   role: Role;
+  openAlerts?: number;
   settings: { phoneCapture: boolean; cityAlertThreshold: number };
 }
 
@@ -59,7 +60,7 @@ export interface Alert {
 
 export interface Dashboard {
   range: { days: number };
-  totals: { units: number; batches: number; scans: number; warnings: number; claims: number; openAlerts: number };
+  totals: { products: number; scansAllTime: number; units: number; batches: number; scans: number; warnings: number; claims: number; openAlerts: number };
   byCity: { city: string; country: string | null; scans: number; warnings: number }[];
   byDay: { date: string; scans: number; warnings: number }[];
   hotspots: { lat: number; lng: number; scans: number; warnings: number; city: string | null }[];

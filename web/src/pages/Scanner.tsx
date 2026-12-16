@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent, type FormEv
 import { Link, useNavigate } from "react-router";
 import { Camera, CameraOff, ImageUp, Keyboard, RefreshCw, ShieldAlert } from "lucide-react";
 import { Logo } from "@/components/Logo";
-import { Button, Card, Input, Spinner } from "@/components/ui";
+import { Button, Card, Input, Spinner, cx } from "@/components/ui";
 import { codeFromQrText, createQrReader, readQrFromFile } from "@/lib/qr";
 
 type CamState =
@@ -146,7 +146,7 @@ export default function Scanner() {
       </header>
       <main className="mx-auto max-w-md space-y-4 px-5 pb-16">
         <div>
-          <h1 className="text-xl font-semibold text-slate-900">Scan a product</h1>
+          <h1 className="text-2xl font-semibold tracking-tight text-ink">Scan a product</h1>
           <p className="mt-1 text-sm text-slate-600">Point your camera at the QR code on the pack. No app or sign-in needed.</p>
         </div>
 
@@ -212,20 +212,30 @@ export default function Scanner() {
 
         <Card>
           <div className="flex items-center gap-2 text-sm font-medium text-slate-900">
-            <ImageUp size={16} className="text-emerald-700" /> Camera not working?
+            <ImageUp size={16} className="text-brand-700" /> Camera not working?
           </div>
           <p className="mt-1 text-sm text-slate-600">Take or upload a photo of the QR code.</p>
-          <label className="mt-3 block">
-            <span className="sr-only">Upload a photo of the code</span>
-            <input type="file" accept="image/*" onChange={onFile} disabled={fileBusy} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-700 file:px-3 file:py-2 file:text-white" />
-          </label>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className={cx("cursor-pointer", fileBusy && "pointer-events-none opacity-60")}>
+              <input type="file" accept="image/*" capture="environment" onChange={onFile} disabled={fileBusy} className="sr-only" />
+              <span className="flex items-center justify-center gap-2 rounded-lg bg-brand-700 px-3 py-2.5 text-sm font-medium text-white hover:bg-brand-800">
+                <Camera size={16} /> Take photo
+              </span>
+            </label>
+            <label className={cx("cursor-pointer", fileBusy && "pointer-events-none opacity-60")}>
+              <input type="file" accept="image/*" onChange={onFile} disabled={fileBusy} className="sr-only" />
+              <span className="flex items-center justify-center gap-2 rounded-lg bg-white px-3 py-2.5 text-sm font-medium text-slate-800 ring-1 ring-slate-300/80 hover:bg-slate-50">
+                <ImageUp size={16} /> Upload photo
+              </span>
+            </label>
+          </div>
           {fileBusy && <p className="mt-2 text-sm text-slate-500">Reading photo…</p>}
           {fileError && <p className="mt-2 text-sm text-red-700">{fileError}</p>}
         </Card>
 
         <Card>
           <div className="flex items-center gap-2 text-sm font-medium text-slate-900">
-            <Keyboard size={16} className="text-emerald-700" /> Or type the code
+            <Keyboard size={16} className="text-brand-700" /> Or type the code
           </div>
           <form onSubmit={onManual} className="mt-3 flex gap-2">
             <Input value={manual} onChange={(e) => { setManual(e.target.value); setNotOurs(false); }} placeholder="Paste the code or link" aria-label="Code" />

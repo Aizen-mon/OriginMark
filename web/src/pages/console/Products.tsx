@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
-import { Pencil, Plus, Trash2, X } from "lucide-react";
-import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Spinner, Table, Td, Textarea } from "@/components/ui";
+import { Package, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Button, Card, EmptyState, ErrorNote, Field, Input, PageHeader, Table, TableSkeleton, Td, Textarea } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import { emptyReward, type Product } from "@/lib/types";
@@ -62,8 +62,23 @@ export default function Products() {
             }}
           />
         )}
-        {loading && !data && <Spinner />}
-        {data && data.products.length === 0 && !draft && <Empty>No products yet. Add your first one to start issuing codes.</Empty>}
+        {loading && !data && <TableSkeleton />}
+        {data && data.products.length === 0 && !draft && (
+          <EmptyState
+            icon={Package}
+            title="No products yet"
+            action={
+              canEdit && (
+                <Button onClick={() => setDraft(blank)}>
+                  <Plus size={16} /> Add your first product
+                </Button>
+              )
+            }
+          >
+            Add what you sell, like a protein powder or a supplement. Its name and details appear on the page shoppers see
+            when they scan.
+          </EmptyState>
+        )}
         {data && data.products.length > 0 && (
           <Table head={["Product", "SKU", "Category", "Details", "Claim rewards", ""]}>
             {data.products.map((p) => (

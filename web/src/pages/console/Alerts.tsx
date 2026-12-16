@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, ShieldX } from "lucide-react";
-import { Badge, Button, Card, Empty, ErrorNote, PageHeader, Select, Spinner } from "@/components/ui";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, ShieldX, ShieldCheck } from "lucide-react";
+import { Badge, Button, Card, EmptyState, ErrorNote, PageHeader, Select, Spinner, TableSkeleton } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import { formatDateTime, place, timeAgo } from "@/lib/format";
@@ -44,8 +44,14 @@ export default function Alerts() {
       />
       <div className="space-y-3">
         <ErrorNote message={error ?? actionError} />
-        {loading && !data && <Spinner />}
-        {data && data.alerts.length === 0 && <Empty>No {status === "all" ? "" : status} alerts.</Empty>}
+        {loading && !data && <TableSkeleton rows={3} />}
+        {data && data.alerts.length === 0 && (
+          <EmptyState icon={ShieldCheck} title={status === "open" ? "All clear" : `No ${status === "all" ? "" : status} alerts`}>
+            {status === "open"
+              ? "No copied or forged codes spotted. You'll see an alert here the moment one is scanned somewhere it shouldn't be."
+              : "Nothing to show for this filter."}
+          </EmptyState>
+        )}
         {data?.alerts.map((a) => (
           <AlertCard key={a.id} alert={a} canEdit={canEdit} onStatus={(s) => setAlertStatus(a, s)} />
         ))}
