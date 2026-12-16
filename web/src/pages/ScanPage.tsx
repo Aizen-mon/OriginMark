@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { AlertTriangle, BadgeCheck, Ban, CheckCircle2, FileCheck2, Gift, MapPin, PackageX, ShieldCheck, ShieldX, Star } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Ban, Camera, CheckCircle2, FileCheck2, Gift, MapPin, PackageX, ShieldCheck, ShieldX, Star } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { Button, Card, Input, Spinner, cx } from "@/components/ui";
 import { ApiError, publicPost } from "@/lib/http";
@@ -87,6 +87,11 @@ export default function ScanPage() {
       <header className="mx-auto flex max-w-md items-center justify-between px-5 py-4">
         <Link to="/">
           <Logo />
+        </Link>
+        <Link to="/scan">
+          <Button variant="secondary" className="px-3 py-1.5">
+            <Camera size={15} /> Scan another
+          </Button>
         </Link>
       </header>
       <main className="mx-auto max-w-md space-y-4 px-5 pb-16">

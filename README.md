@@ -11,7 +11,8 @@ no login. You see where copies show up.
 
 | For shoppers | For brands |
 | --- | --- |
-| Scan the QR on the pack and see the product, batch and dates | Separate workspace per brand, with owner / admin / viewer roles |
+| Scan the QR with any phone camera, or with the in-app scanner at `/scan` (with photo upload and type-the-code fallbacks) |
+| See the product, batch and dates | Separate workspace per brand, with owner / admin / viewer roles |
 | Get a clear verdict: genuine, already claimed, seen in several cities, recalled, or fake | Add any product with free-form details (flavour, size, net weight…) |
 | Claim the pack so nobody else can reuse the code | Create a batch and get one signed code per unit; download print-ready PDF labels or CSV |
 | See the city and time of earlier scans of the same code | Upload many batches at once from CSV |
@@ -109,6 +110,18 @@ npm run dev
 Open http://localhost:5173/app, sign in, create a workspace, add a product, create
 a batch and download the labels. Scan one with your phone (or open its link from
 the CSV) to see the shopper page.
+
+### Testing the camera scanner on your phone
+
+Browsers only allow the camera on https (or on `localhost`). To try the scanner
+from a phone on the same Wi-Fi, run the web app with a self-signed certificate:
+
+```bash
+npm run dev:https --workspace web
+```
+
+Open the `https://<your-computer-ip>:5173/scan` address it prints on your phone and
+accept the certificate warning.
 
 ### Tests
 
