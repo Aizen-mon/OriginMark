@@ -31,6 +31,9 @@ export function alertRoutes(): Router {
         productName: a.productId ? (pName.get(String(a.productId)) ?? null) : null,
         batchNumber: a.batchId ? (bNum.get(String(a.batchId)) ?? null) : null,
         unitId: a.unitId ? String(a.unitId) : null,
+        riskScore: a.riskScore ?? 0,
+        reasons: a.reasons ?? [],
+        resolution: a.resolution ?? null,
         createdAt: a.createdAt,
         updatedAt: a.updatedAt,
       })),
@@ -48,17 +51,40 @@ export function alertRoutes(): Router {
       : [];
     res.json({
       unit: unit ? { seq: unit.seq, serial: unit.serial, claimedAt: unit.claimedAt ?? null, claimCity: unit.claimCity ?? null } : null,
-      scans: scans.map((s) => ({ at: s.at, result: s.result, city: s.city ?? null, country: s.country ?? null })),
+      scans: scans.map((s) => ({
+        at: s.at,
+        result: s.result,
+        city: s.city ?? null,
+        country: s.country ?? null,
+        risk: s.risk?.score ?? null,
+      })),
     });
   });
 
   r.patch("/:alertId", requireMembership("admin"), async (req, res) => {
     const id = String(req.params.alertId);
     if (!Types.ObjectId.isValid(id)) throw notFound("Alert");
-    const { status } = body(req, z.object({ status: z.enum(["open", "acknowledged"]) }));
-    const alert = await Alert.findOneAndUpdate({ ...brandScope(req), _id: id }, { $set: { status } }, { returnDocument: "after" }).lean();
+    const input = body(
+      req,
+      z
+        .object({
+          status: z.enum(["open", "acknowledged"]).optional(),
+          // The brand's verdict. Setting one also closes the alert.
+          resolution: z.enum(["confirmed_fake", "false_alarm"]).nullable().optional(),
+        })
+        .refine((v) => v.status !== undefined || v.resolution !== undefined, "send a status or a resolution"),
+    );
+    const set: Record<string, unknown> = {};
+    if (input.status) set.status = input.status;
+    if (input.resolution !== undefined) {
+      set.resolution = input.resolution;
+      set.resolvedBy = input.resolution ? req.userId : null;
+      set.resolvedAt = input.resolution ? new Date() : null;
+      if (input.resolution && !input.status) set.status = "acknowledged";
+    }
+    const alert = await Alert.findOneAndUpdate({ ...brandScope(req), _id: id }, { $set: set }, { returnDocument: "after" }).lean();
     if (!alert) throw notFound("Alert");
-    res.json({ ok: true, status: alert.status });
+    res.json({ ok: true, status: alert.status, resolution: alert.resolution ?? null });
   });
 
   return r;

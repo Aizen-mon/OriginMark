@@ -23,6 +23,14 @@ const optionalDate = z
   .optional()
   .transform((v) => (v ? new Date(`${v}T00:00:00Z`) : undefined));
 
+/** "IN", "IN-MH", "Maharashtra", "Dubai": a country code, region or city. */
+const marketEntry = z
+  .string()
+  .trim()
+  .min(2)
+  .max(60)
+  .regex(/^[\p{L}0-9 .'-]+$/u, "use a country code like IN, a region or a city");
+
 const createBatchInput = z.object({
   productId: z.string(),
   batchNumber,
@@ -30,6 +38,7 @@ const createBatchInput = z.object({
   mfgDate: optionalDate,
   expiryDate: optionalDate,
   rewardOverride: rewardInput.nullable().optional(),
+  markets: z.array(marketEntry).max(30).optional(),
 });
 
 const importInput = z.object({ csv: z.string().min(1).max(500_000) });
@@ -50,6 +59,7 @@ function serializeBatch(
     expiryDate?: Date | null;
     status: string;
     rewardOverride?: Partial<Reward> | null;
+    markets?: string[] | null;
     createdAt?: Date;
   },
   extra: Record<string, unknown> = {},
@@ -63,6 +73,7 @@ function serializeBatch(
     expiryDate: b.expiryDate ?? null,
     status: b.status,
     rewardOverride: b.rewardOverride ? normalizeReward(b.rewardOverride) : null,
+    markets: b.markets ?? [],
     createdAt: b.createdAt,
     ...extra,
   };
@@ -80,9 +91,17 @@ export function batchRoutes(deps: AppDeps): Router {
     const products = await Product.find({ ...brandScope(req), _id: { $in: batches.map((b) => b.productId) } })
       .select("name sku")
       .lean();
-    const scanned = await Unit.aggregate<{ _id: Types.ObjectId; scanned: number; claimed: number }>([
+    const scanned = await Unit.aggregate<{ _id: Types.ObjectId; scanned: number; claimed: number; highRisk: number; maxRisk: number }>([
       { $match: { ...brandScope(req), batchId: { $in: batches.map((b) => b._id) }, scanCount: { $gt: 0 } } },
-      { $group: { _id: "$batchId", scanned: { $sum: 1 }, claimed: { $sum: { $cond: [{ $ifNull: ["$claimedAt", false] }, 1, 0] } } } },
+      {
+        $group: {
+          _id: "$batchId",
+          scanned: { $sum: 1 },
+          claimed: { $sum: { $cond: [{ $ifNull: ["$claimedAt", false] }, 1, 0] } },
+          highRisk: { $sum: { $cond: [{ $gte: ["$riskScore", 60] }, 1, 0] } },
+          maxRisk: { $max: "$riskScore" },
+        },
+      },
     ]);
     const pById = new Map(products.map((p) => [String(p._id), p]));
     const sById = new Map(scanned.map((s) => [String(s._id), s]));
@@ -95,6 +114,8 @@ export function batchRoutes(deps: AppDeps): Router {
           sku: p?.sku ?? "",
           unitsScanned: s?.scanned ?? 0,
           unitsClaimed: s?.claimed ?? 0,
+          unitsHighRisk: s?.highRisk ?? 0,
+          maxRisk: s?.maxRisk ?? 0,
         });
       }),
     });
@@ -169,6 +190,18 @@ export function batchRoutes(deps: AppDeps): Router {
     const batch = await Batch.findOneAndUpdate(
       { ...brandScope(req), _id: batchId(req.params.batchId) },
       { $set: { status: recalled ? "recalled" : "active" } },
+      { returnDocument: "after" },
+    ).lean();
+    if (!batch) throw notFound("Batch");
+    res.json({ batch: serializeBatch(batch) });
+  });
+
+  /** Where the batch is meant to be sold; scans elsewhere add risk. */
+  r.put("/:batchId/markets", requireMembership("admin"), async (req, res) => {
+    const { markets } = body(req, z.object({ markets: z.array(marketEntry).max(30) }));
+    const batch = await Batch.findOneAndUpdate(
+      { ...brandScope(req), _id: batchId(req.params.batchId) },
+      { $set: { markets: [...new Set(markets)] } },
       { returnDocument: "after" },
     ).lean();
     if (!batch) throw notFound("Batch");

@@ -53,6 +53,16 @@ approximate city and time:
 
 Rescans from the same device within 10 minutes don't count twice.
 
+### Fraud risk score
+
+Each scan gets a 0–100 risk score with reasons, from signals like impossible
+travel between scans (two copies of one code), scans after a claim, many phones
+in a day, scans outside the batch's "Sold in" markets, and forged codes on the
+same network. High-risk scans raise alerts; brands mark alerts "Confirm fake" or
+"False alarm", which labels data for training an AI model later. See
+[docs/fraud-risk.md](docs/fraud-risk.md) for the signals and how to plug in a
+model (`RISK_MODEL_URL`).
+
 ### Customer rewards
 
 Brands give buyers a reason to claim (and so register as the real owner):

@@ -59,8 +59,9 @@ const looks: Record<ScanStatus, Look> = {
   suspicious: {
     tone: "warn",
     icon: MapPin,
-    title: "Scanned in several cities",
-    text: () => "This code has been scanned in more than one city, which can mean it was copied. Check the history below.",
+    title: "This code may be copied",
+    text: () =>
+      "Genuine packs rarely show this scan pattern, such as several cities or two far-apart places within minutes. Check the history below.",
   },
   recalled: {
     tone: "bad",

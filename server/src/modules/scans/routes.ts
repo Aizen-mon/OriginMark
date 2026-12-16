@@ -35,6 +35,7 @@ export function scanRoutes(deps: AppDeps): Router {
       ip: req.ip,
       geo,
       pepper: deps.env.HASH_PEPPER,
+      risk: deps.risk,
     });
     res.setHeader("Cache-Control", "no-store");
     res.json(result);

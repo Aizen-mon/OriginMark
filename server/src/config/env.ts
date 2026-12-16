@@ -41,6 +41,12 @@ const schema = z.object({
   /** A Twilio phone number (+1...) or Messaging Service SID (MG...). */
   TWILIO_FROM: z.string().optional(),
 
+  /**
+   * Optional fraud model endpoint. Gets {"features": {...}} per scan and answers
+   * {"score": 0..1}; the built-in rules are used if it's unset, slow or down.
+   */
+  RISK_MODEL_URL: z.url().optional(),
+
   /** How invite emails are sent: console logs them (local), resend sends them. */
   EMAIL_PROVIDER: z.enum(["console", "resend"]).default("console"),
   RESEND_API_KEY: z.string().optional(),

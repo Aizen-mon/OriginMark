@@ -8,6 +8,7 @@ import { loadEnv } from "../src/config/env.js";
 import type { AuthProvider } from "../src/middleware/auth.js";
 import type { GeoInfo } from "../src/lib/geo.js";
 import type { OtpSender } from "../src/lib/sms.js";
+import { rulesModel } from "../src/modules/risk/model.js";
 import type { EmailMessage, Mailer } from "../src/lib/email.js";
 
 export const testEnv = loadEnv({
@@ -64,7 +65,7 @@ export function fakeGeo(req: Request): GeoInfo {
   const lng = req.headers["x-test-lng"];
   return {
     city,
-    country: city ? "IN" : undefined,
+    country: (req.headers["x-test-country"] as string | undefined) ?? (city ? "IN" : undefined),
     lat: lat ? Number(lat) : undefined,
     lng: lng ? Number(lng) : undefined,
   };
@@ -87,7 +88,7 @@ export async function closeTestDb() {
 
 export function makeApp(limits?: RateLimits, opts: { otp?: boolean } = {}) {
   const app = createApp(
-    { env: testEnv, auth: fakeAuth, geo: fakeGeo, otp: opts.otp ? testOtp : null, mailer: testMailer },
+    { env: testEnv, auth: fakeAuth, geo: fakeGeo, otp: opts.otp ? testOtp : null, mailer: testMailer, risk: rulesModel },
     limits ?? { publicPerMinute: 10_000, apiPerMinute: 10_000 },
   );
   return supertest(app);
