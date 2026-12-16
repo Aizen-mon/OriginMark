@@ -8,11 +8,13 @@ import { makeOtpSender } from "./lib/sms.js";
 import { makeMailer } from "./lib/email.js";
 import { makeMessenger } from "./lib/messaging.js";
 import { runFollowUps } from "./modules/followups/service.js";
+import { makeAiClient } from "./lib/ai.js";
 
 async function main() {
   const env = loadEnv();
   await connectDb(env.MONGODB_URI);
   const messenger = makeMessenger(env);
+  const ai = makeAiClient(env);
   const app = createApp({
     env,
     auth: clerkAuthProvider(env.CLERK_PUBLISHABLE_KEY, env.CLERK_SECRET_KEY, env.CLERK_CLOCK_SKEW_MS),
@@ -20,6 +22,7 @@ async function main() {
     otp: makeOtpSender(env),
     mailer: makeMailer(env),
     messenger,
+    ai,
   });
   console.log(`Phone verification: ${env.SMS_PROVIDER}. Invite email: ${env.EMAIL_PROVIDER}. Follow-ups: ${env.MESSAGING_PROVIDER}.`);
   if (messenger) {
@@ -37,6 +40,11 @@ async function main() {
         .catch((err) => console.error("Follow-up run failed:", err instanceof Error ? err.message : err));
     setInterval(tick, 10 * 60_000).unref();
     setTimeout(tick, 30_000).unref();
+  }
+  if (!ai) console.log("Insights assistant: off (AI_PROVIDER=off).");
+  else {
+    // Don't block startup on the model server; just say whether it's ready.
+    void ai.health().then((h) => console.log(`Insights assistant: ${ai.label}. ${h.ok ? "Ready." : `Not ready: ${h.message}`}`));
   }
   app.listen(env.PORT, () => {
     console.log(`${env.APP_NAME} API listening on :${env.PORT}`);

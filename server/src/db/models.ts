@@ -298,6 +298,77 @@ const followUpSendSchema = new Schema(
 );
 followUpSendSchema.index({ ruleId: 1, claimId: 1 }, { unique: true });
 followUpSendSchema.index({ brandId: 1, createdAt: -1 });
+export const MARKETPLACES = [
+  "amazon",
+  "flipkart",
+  "meesho",
+  "nykaa",
+  "healthkart",
+  "jiomart",
+  "tata_cliq",
+  "myntra",
+  "brand_website",
+  "instagram_whatsapp",
+  "gym_or_local_store",
+  "pharmacy",
+  "other",
+] as const;
+
+/**
+ * A seller shoppers say they bought from, per brand. Built up from purchase
+ * reports; the brand marks each one authorized, suspicious or blocked.
+ */
+const sellerSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
+    // marketplace + normalized name (or link), so spelling variants group together.
+    key: { type: String, required: true, maxlength: 200 },
+    marketplace: { type: String, enum: MARKETPLACES, required: true },
+    name: { type: String, maxlength: 120 },
+    url: { type: String, maxlength: 500 },
+    status: { type: String, enum: ["unreviewed", "authorized", "suspicious", "blocked"], default: "unreviewed" },
+    note: { type: String, maxlength: 500 },
+    reports: { type: Number, default: 0 },
+    warningReports: { type: Number, default: 0 },
+    cities: { type: [String], default: [] },
+    lastReportAt: Date,
+  },
+  opts,
+);
+sellerSchema.index({ brandId: 1, key: 1 }, { unique: true });
+sellerSchema.index({ brandId: 1, lastReportAt: -1 });
+
+/** One shopper's answer to "where did you buy this pack?". */
+const purchaseReportSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
+    sellerId: { type: Schema.Types.ObjectId, ref: "Seller", required: true },
+    unitId: { type: Schema.Types.ObjectId, ref: "Unit", required: true },
+    batchId: { type: Schema.Types.ObjectId, ref: "Batch", required: true },
+    productId: { type: Schema.Types.ObjectId, ref: "Product", required: true },
+    deviceHash: { type: String, required: true },
+    // What the shopper's scan showed when they reported: a warning means the pack
+    // already looked copied or claimed by someone else.
+    scanStatus: { type: String, required: true },
+    warning: { type: Boolean, default: false },
+    price: { type: Number, min: 0, max: 10_000_000 },
+    city: String,
+    receiptId: { type: Schema.Types.ObjectId, ref: "ReceiptImage" },
+  },
+  opts,
+);
+purchaseReportSchema.index({ unitId: 1, deviceHash: 1 }, { unique: true });
+purchaseReportSchema.index({ brandId: 1, sellerId: 1, createdAt: -1 });
+
+/** Receipt photos, kept small (resized in the browser) and only readable by the brand. */
+const receiptImageSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true, index: true },
+    contentType: { type: String, enum: ["image/jpeg", "image/png", "image/webp"], required: true },
+    data: { type: Buffer, required: true },
+  },
+  opts,
+);
 
 export const Brand = mongoose.model("Brand", brandSchema);
 export const Membership = mongoose.model("Membership", membershipSchema);
@@ -313,6 +384,9 @@ export const OtpChallenge = mongoose.model("OtpChallenge", otpChallengeSchema);
 export const Invite = mongoose.model("Invite", inviteSchema);
 export const FollowUpRule = mongoose.model("FollowUpRule", followUpRuleSchema);
 export const FollowUpSend = mongoose.model("FollowUpSend", followUpSendSchema);
+export const Seller = mongoose.model("Seller", sellerSchema);
+export const PurchaseReport = mongoose.model("PurchaseReport", purchaseReportSchema);
+export const ReceiptImage = mongoose.model("ReceiptImage", receiptImageSchema);
 
 export type BrandDoc = InferSchemaType<typeof brandSchema> & { _id: Types.ObjectId };
 export type Role = "owner" | "admin" | "viewer";
