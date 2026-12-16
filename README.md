@@ -1,0 +1,155 @@
+# OriginMark
+
+Product authentication for fast-growing D2C brands. OriginMark prints a unique,
+cryptographically signed code on every unit you ship (protein powder, supplements,
+skincare, anything). Shoppers scan it to check the pack is genuine, with no app and
+no login. You see where copies show up.
+
+> OriginMark grew out of the MediScan pharma prototype, which lives on separately.
+
+## What it does
+
+| For shoppers | For brands |
+| --- | --- |
+| Scan the QR on the pack and see the product, batch and dates | Separate workspace per brand, with owner / admin / viewer roles |
+| Get a clear verdict: genuine, already claimed, seen in several cities, recalled, or fake | Add any product with free-form details (flavour, size, net weight…) |
+| Claim the pack so nobody else can reuse the code | Create a batch and get one signed code per unit; download print-ready PDF labels or CSV |
+| See the city and time of earlier scans of the same code | Upload many batches at once from CSV |
+| Optionally leave a phone number, only with consent | Dashboard: scans by city, scans over time, hotspot map, duplicate alerts |
+| | Recall a batch; export consented customer phones |
+
+### How a code works
+
+Each brand gets its own Ed25519 key pair when the workspace is created. The private
+key is encrypted at rest with `MASTER_ENCRYPTION_KEY`. Every unit gets a random
+96-bit serial, and the printed code is
+
+```
+<kid>.<serial>.<signature>      e.g.  r-S40bXO.LliFETHYpHY83rWL.49HmSPw9…
+```
+
+where `signature = Ed25519(brandKey, "om1|<kid>|<serial>")`. The QR encodes
+`PUBLIC_SCAN_BASE_URL/s/<code>`.
+
+- Codes can't be guessed or minted without the brand's private key.
+- A forged or edited code fails verification, and the brand gets a "forged code" alert.
+- Anyone with the brand's public key (Settings → Signing key) can verify a code offline.
+
+### How duplicates are caught
+
+A signed code can still be photocopied, so every scan is recorded with an
+approximate city and time:
+
+1. **First scan** → "Genuine product", with a button to claim it.
+2. **Claim** → the unit is tied to the claimer's browser (a random device ID,
+   stored only as a keyed hash). Claiming is atomic, so only one person wins.
+3. **A different device scans a claimed code** → "This code was already claimed in
+   Mumbai on 16 Dec", plus an alert on the brand dashboard.
+4. **The same code appears in N different cities** (default 2, configurable) →
+   "Scanned in several cities" and a `multi_city` alert.
+5. **Recalled batch** → shoppers are told not to use it.
+
+Rescans from the same device within 10 minutes don't count twice.
+
+## Project layout
+
+```
+server/                 Express 5 + TypeScript API (MongoDB / Mongoose)
+  src/config/env.ts       validated env config, fails fast on missing secrets
+  src/middleware/         auth (Clerk), tenant isolation, validation, errors
+  src/modules/
+    brands/               workspaces, members, signing keys
+    products/             generic product model
+    batches/              batch creation, CSV import, PDF/CSV code export
+    codes/                Ed25519 code format, signing and verification
+    scans/                public scan + claim endpoints, duplicate logic
+    dashboard/ alerts/ customers/
+  test/                   Vitest + Supertest against a real (in-memory) MongoDB
+web/                    React 19 + Vite + Tailwind 4 + TypeScript
+  src/pages/ScanPage.tsx  public, no-login scan page (/s/:code)
+  src/pages/console/      brand console behind Clerk sign-in (/app)
+```
+
+## Running locally
+
+Requirements: Node 20+, MongoDB (local or Atlas), a free [Clerk](https://clerk.com) app.
+
+```bash
+npm install
+
+# 1. API config
+cp server/.env.example server/.env
+npm run keys:generate --workspace server   # paste the two lines into server/.env
+# then fill in MONGODB_URI and the Clerk keys
+
+# 2. Web config
+cp web/.env.example web/.env.local          # add VITE_CLERK_PUBLISHABLE_KEY
+
+# 3. Run both (API on :4000, web on :5173 with /api proxied)
+npm run dev
+```
+
+Open http://localhost:5173/app, sign in, create a workspace, add a product, create
+a batch and download the labels. Scan one with your phone (or open its link from
+the CSV) to see the shopper page.
+
+### Tests
+
+```bash
+npm test          # server API + unit tests, web unit tests
+npm run typecheck
+```
+
+Server tests start an in-memory MongoDB via `mongodb-memory-server` (downloaded on
+first run). Set `MONGO_TEST_URI` to use an existing MongoDB instead, or
+`MONGOMS_SYSTEM_BINARY` to point at a local `mongod`.
+
+Covered: encryption at rest, Ed25519 signing and tamper detection, code parsing,
+CSV formula-injection guard, env validation, CORS allow/deny, security headers,
+rate limiting, query-injection attempts, tenant isolation between brands, roles,
+batch generation and signature checks on every unit, PDF/CSV export, CSV import
+validation, the full scan → claim → duplicate flow, multi-city alerts, forged
+codes, recalls, phone capture with consent, and dashboard aggregates.
+
+## Security notes
+
+- **No secrets in git.** All secrets come from env vars and are validated at boot
+  (`server/src/config/env.ts`). Only `.env.example` files are committed.
+  `node_modules` is no longer tracked.
+- **Rotate the old v1 secrets.** The v1 `QR_SECRET` and `JWT_SECRET` values were
+  committed in git history. v2 uses neither, but treat them as public: replace
+  them anywhere they're still used, and consider purging them from history.
+- **CORS** allows only the origins in `CORS_ORIGINS`; production refuses `*`.
+- **Rate limits**: 30 requests/min per IP on public scan endpoints, 300/min per
+  signed-in user elsewhere. Set `TRUST_PROXY=1` behind a CDN so limits use the
+  real client IP.
+- **Input handling**: every request body and query is parsed with zod into plain
+  values before it reaches MongoDB, so operator injection (`{"$gt": ""}`) and
+  regex injection aren't possible. Search terms are regex-escaped. Text is stripped
+  of control characters; React escapes on render. CSV exports neutralise
+  spreadsheet formulas.
+- **Tenant isolation**: every brand route goes through `requireMembership`, and
+  every query is scoped with `brandScope(req)`. Non-members get 404, so workspace
+  IDs can't be probed. Tests check this for each resource.
+- **Privacy**: IPs and device IDs are stored only as keyed hashes
+  (`HASH_PEPPER`). Phone numbers are optional, need explicit consent, are
+  AES-256-GCM encrypted, shown masked, and exportable only by owners. Browser
+  location is never requested; city comes from CDN headers.
+
+## Deploying
+
+- **Web**: any static host. `web/vercel.json` is ready for Vercel (set the root
+  directory to `web`, and `VITE_API_URL` to your API URL).
+- **API**: `render.yaml` is a ready Render blueprint. Any Node host works (Railway, Fly.io…): `npm ci && npm run build
+  --workspace server`, then `npm start --workspace server`. Set
+  `NODE_ENV=production` and all variables from `server/.env.example`.
+- **Scan locations** come from CDN geo headers. Put the API behind Cloudflare
+  (enable "Add visitor location headers") or Vercel; otherwise scans are recorded
+  as "Unknown location" and the map stays empty.
+
+## Not in v1 (planned)
+
+- Blockchain anchoring and AI fraud scoring (deliberately left out for now)
+- Email invites for teammates (today you add a teammate by their Clerk user ID)
+- Signing key rotation UI
+- SMS/WhatsApp follow-ups to consented customers

@@ -1,0 +1,28 @@
+# Dependencies
+node_modules/
+
+# Environment variables (only .env.example files are committed)
+.env
+.env.*
+!.env.example
+
+# Build outputs
+dist/
+build/
+coverage/
+*.log
+npm-debug.log*
+
+# Python leftovers
+__pycache__/
+*.pyc
+
+# IDE / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+.vercel
+tmp/

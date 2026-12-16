@@ -1,0 +1,30 @@
+# Render blueprint for the OriginMark API. Secrets marked sync:false are entered in the Render dashboard.
+services:
+  - type: web
+    name: originmark-api
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run build --workspace server
+    startCommand: npm start --workspace server
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: 1
+      - key: GEO_PROVIDER
+        value: headers
+      - key: MONGODB_URI
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: PUBLIC_SCAN_BASE_URL
+        sync: false
+      - key: CLERK_PUBLISHABLE_KEY
+        sync: false
+      - key: CLERK_SECRET_KEY
+        sync: false
+      - key: MASTER_ENCRYPTION_KEY
+        sync: false
+      - key: HASH_PEPPER
+        sync: false

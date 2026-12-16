@@ -1,0 +1,254 @@
+import { useState, type ChangeEvent, type FormEvent } from "react";
+import { Link } from "react-router";
+import { FileDown, FileSpreadsheet, Plus, Upload, X } from "lucide-react";
+import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Table, Td } from "@/components/ui";
+import { useApi } from "@/lib/api";
+import { useData } from "@/lib/useData";
+import { formatDate } from "@/lib/format";
+import type { Batch, Product } from "@/lib/types";
+import { useBrand } from "./BrandLayout";
+
+const MAX_UNITS = 20_000;
+
+export default function Batches() {
+  const { brand, base, canEdit } = useBrand();
+  const api = useApi();
+  const { data, error, loading, reload } = useData(
+    () => Promise.all([api.get<{ batches: Batch[] }>(`/brands/${brand.id}/batches`), api.get<{ products: Product[] }>(`/brands/${brand.id}/products`)]),
+    [brand.id],
+  );
+  const [mode, setMode] = useState<"none" | "create" | "import">("none");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<string | null>(null);
+
+  const [batchData, productData] = data ?? [];
+  const products = productData?.products ?? [];
+
+  async function download(b: Batch, kind: "pdf" | "csv") {
+    setDownloading(`${b.id}:${kind}`);
+    setActionError(null);
+    try {
+      await api.download(`/brands/${brand.id}/batches/${b.id}/codes.${kind}`, `${kind === "pdf" ? "labels" : "codes"}-${b.batchNumber}.${kind}`);
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Download failed");
+    } finally {
+      setDownloading(null);
+    }
+  }
+
+  async function toggleRecall(b: Batch) {
+    const recalled = b.status !== "recalled";
+    if (recalled && !window.confirm(`Recall batch ${b.batchNumber}? Shoppers who scan it will be told not to use it.`)) return;
+    try {
+      await api.send("POST", `/brands/${brand.id}/batches/${b.id}/recall`, { recalled });
+      await reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Couldn't update the batch");
+    }
+  }
+
+  return (
+    <>
+      <PageHeader
+        title="Batches & codes"
+        subtitle="Each batch gets one signed code per unit. Download them as print-ready labels or CSV for your printer."
+        actions={
+          canEdit &&
+          mode === "none" && (
+            <>
+              <Button variant="secondary" onClick={() => setMode("import")} disabled={!products.length}>
+                <Upload size={16} /> Upload CSV
+              </Button>
+              <Button onClick={() => setMode("create")} disabled={!products.length}>
+                <Plus size={16} /> New batch
+              </Button>
+            </>
+          )
+        }
+      />
+      <div className="space-y-4">
+        <ErrorNote message={error ?? actionError} />
+        {data && !products.length && (
+          <Empty>
+            Add a <Link to={`${base}/products`} className="text-emerald-700 underline">product</Link> first, then create batches for it.
+          </Empty>
+        )}
+        {mode === "create" && <CreateBatch products={products} onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
+        {mode === "import" && <ImportBatches onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
+        {loading && !data && <Spinner />}
+        {batchData && batchData.batches.length === 0 && products.length > 0 && mode === "none" && <Empty>No batches yet.</Empty>}
+        {batchData && batchData.batches.length > 0 && (
+          <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Status", "Codes"]}>
+            {batchData.batches.map((b) => (
+              <tr key={b.id}>
+                <Td className="font-mono text-xs font-medium text-slate-900">{b.batchNumber}</Td>
+                <Td>
+                  {b.productName}
+                  <div className="font-mono text-xs text-slate-400">{b.sku}</div>
+                </Td>
+                <Td className="tabular-nums">{b.quantity.toLocaleString()}</Td>
+                <Td className="tabular-nums">{b.unitsScanned.toLocaleString()}</Td>
+                <Td className="tabular-nums">{b.unitsClaimed.toLocaleString()}</Td>
+                <Td className="text-xs whitespace-nowrap">
+                  {b.mfgDate || b.expiryDate ? (
+                    <>
+                      Made {formatDate(b.mfgDate)}
+                      <br />
+                      Exp. {formatDate(b.expiryDate)}
+                    </>
+                  ) : (
+                    "—"
+                  )}
+                </Td>
+                <Td>
+                  {b.status === "recalled" ? <Badge tone="red">Recalled</Badge> : <Badge tone="green">Active</Badge>}
+                  {canEdit && (
+                    <button className="mt-1 block text-xs text-slate-500 underline" onClick={() => toggleRecall(b)}>
+                      {b.status === "recalled" ? "Undo recall" : "Recall"}
+                    </button>
+                  )}
+                </Td>
+                <Td className="whitespace-nowrap">
+                  {canEdit ? (
+                    <div className="flex gap-1">
+                      <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "pdf")} disabled={!!downloading}>
+                        <FileDown size={14} /> {downloading === `${b.id}:pdf` ? "…" : "PDF"}
+                      </Button>
+                      <Button variant="secondary" className="px-2 py-1 text-xs" onClick={() => download(b, "csv")} disabled={!!downloading}>
+                        <FileSpreadsheet size={14} /> {downloading === `${b.id}:csv` ? "…" : "CSV"}
+                      </Button>
+                    </div>
+                  ) : (
+                    <span className="text-xs text-slate-400">Admins only</span>
+                  )}
+                </Td>
+              </tr>
+            ))}
+          </Table>
+        )}
+      </div>
+    </>
+  );
+}
+
+function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved: boolean) => void }) {
+  const { brand } = useBrand();
+  const api = useApi();
+  const [form, setForm] = useState({ productId: products[0]?.id ?? "", batchNumber: "", quantity: 100, mfgDate: "", expiryDate: "" });
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.send("POST", `/brands/${brand.id}/batches`, form);
+      onDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't create the batch");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <form onSubmit={submit} className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">New batch</h2>
+          <Button type="button" variant="ghost" onClick={() => onDone(false)} aria-label="Close">
+            <X size={16} />
+          </Button>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Field label="Product">
+            <Select value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value })}>
+              {products.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.sku})
+                </option>
+              ))}
+            </Select>
+          </Field>
+          <Field label="Batch number">
+            <Input value={form.batchNumber} onChange={(e) => setForm({ ...form, batchNumber: e.target.value })} required maxLength={64} pattern="[A-Za-z0-9._/\-]+" placeholder="WPI-2612-A" />
+          </Field>
+          <Field label="Units (one code each)" hint={`Up to ${MAX_UNITS.toLocaleString()} per batch`}>
+            <Input type="number" min={1} max={MAX_UNITS} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: Number(e.target.value) })} required />
+          </Field>
+          <Field label="Manufactured (optional)">
+            <Input type="date" value={form.mfgDate} onChange={(e) => setForm({ ...form, mfgDate: e.target.value })} />
+          </Field>
+          <Field label="Best before (optional)">
+            <Input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
+          </Field>
+        </div>
+        <ErrorNote message={error} />
+        <Button type="submit" disabled={busy}>
+          {busy ? `Generating ${form.quantity.toLocaleString()} codes…` : "Create batch and codes"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function ImportBatches({ onDone }: { onDone: (saved: boolean) => void }) {
+  const { brand } = useBrand();
+  const api = useApi();
+  const [csv, setCsv] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<number | null>(null);
+
+  async function pick(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 500_000) return setError("File is larger than 500 KB");
+    setCsv(await file.text());
+  }
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await api.send<{ batches: unknown[] }>("POST", `/brands/${brand.id}/batches/import`, { csv });
+      setResult(res.batches.length);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold">Upload batches from CSV</h2>
+        <Button type="button" variant="ghost" onClick={() => onDone(result !== null)} aria-label="Close">
+          <X size={16} />
+        </Button>
+      </div>
+      {result !== null ? (
+        <div className="mt-3 space-y-3 text-sm">
+          <p>Created {result} batches with their codes.</p>
+          <Button onClick={() => onDone(true)}>Done</Button>
+        </div>
+      ) : (
+        <form onSubmit={submit} className="mt-3 space-y-3">
+          <p className="text-sm text-slate-600">
+            Columns: <code>sku,batch_number,quantity,mfg_date,expiry_date</code>. Dates are optional, as YYYY-MM-DD. Every row is
+            checked before anything is created.
+          </p>
+          <input type="file" accept=".csv,text/csv" onChange={pick} className="block text-sm" />
+          {csv && <pre className="max-h-40 overflow-auto rounded-lg bg-slate-50 p-3 text-xs">{csv.slice(0, 2000)}</pre>}
+          <ErrorNote message={error} />
+          <Button type="submit" disabled={busy || !csv}>
+            {busy ? "Creating…" : "Create batches"}
+          </Button>
+        </form>
+      )}
+    </Card>
+  );
+}

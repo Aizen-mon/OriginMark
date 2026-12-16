@@ -1,0 +1,63 @@
+import { ClerkProvider, SignIn, useAuth } from "@clerk/react";
+import type { ReactNode } from "react";
+import { Route, Routes } from "react-router";
+import { Card, Spinner } from "@/components/ui";
+import { Logo } from "@/components/Logo";
+import { CLERK_PUBLISHABLE_KEY } from "@/config/app";
+import Workspaces from "./Workspaces";
+import BrandLayout from "./BrandLayout";
+import Dashboard from "./Dashboard";
+import Products from "./Products";
+import Batches from "./Batches";
+import Alerts from "./Alerts";
+import Customers from "./Customers";
+import Settings from "./Settings";
+
+function RequireSignIn({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn } = useAuth();
+  if (!isLoaded) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Spinner />
+      </div>
+    );
+  }
+  if (!isSignedIn) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-6 p-6">
+        <Logo />
+        <SignIn routing="hash" />
+      </div>
+    );
+  }
+  return <>{children}</>;
+}
+
+export default function BrandConsole() {
+  if (!CLERK_PUBLISHABLE_KEY) {
+    return (
+      <div className="flex min-h-screen items-center justify-center p-6">
+        <Card className="max-w-md text-sm text-slate-600">
+          Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> in <code>web/.env.local</code> to enable brand sign-in.
+        </Card>
+      </div>
+    );
+  }
+  return (
+    <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} afterSignOutUrl="/">
+      <RequireSignIn>
+        <Routes>
+          <Route index element={<Workspaces />} />
+          <Route path=":brandId" element={<BrandLayout />}>
+            <Route index element={<Dashboard />} />
+            <Route path="products" element={<Products />} />
+            <Route path="batches" element={<Batches />} />
+            <Route path="alerts" element={<Alerts />} />
+            <Route path="customers" element={<Customers />} />
+            <Route path="settings" element={<Settings />} />
+          </Route>
+        </Routes>
+      </RequireSignIn>
+    </ClerkProvider>
+  );
+}
