@@ -88,6 +88,11 @@ After a scan, shoppers are asked "Where did you buy this?". On a genuine scan th
 - Answers are grouped per seller. Spelling variants ("Muscle-Store India", "muscle store india") and seller links (`amazon.in/sp?seller=...`) land on the same seller. Gyms and pharmacies are also split by city.
 - Each seller gets a **suspicion score** from 0 to 100. It rises with the share of reports where the pack already looked copied at scan time and the share of that seller's packs that later raised an alert. It is damped when there are only a few reports.
 - In **Sellers** in the console, admins mark each seller as authorized, suspicious or takedown, add a note, view receipts and export a CSV to attach to marketplace takedown requests.
+- **AI triage** on the Sellers page reads the evidence for every seller still awaiting review and groups entries that look like the same shop under different names, links or marketplaces (which exact matching misses, such as "MuscleStore India" on Amazon and "Muscle Store Official" on Flipkart). Each group gets a priority, a reason that cites the numbers, and a next step: request a takedown, investigate, keep watching, or confirm it's an authorized reseller. It uses the same free local model as Ask OriginMark, and it only reads: admins still set each seller's status.
+  - The model sees sellers as short refs (S1, S2…) built from this brand's records only, with counts, cities, products and median price against the typical price. No database ids, phones or receipt images are sent. Its answer is validated, and refs it wasn't given are dropped.
+  - If the model is off, unreachable or replies in the wrong format (after one retry), the page falls back to built-in rules (exact name matches across marketplaces, priority from the score) and says so.
+
+  ![Seller triage](docs/qa/seller-triage.jpg)
 - One report per pack and phone: sending again updates the answer. Receipt photos are shrunk in the browser (max 1280 px JPEG, which also drops EXIF location), checked to be real images on the server, and only visible to the brand's team.
 
 ### Team and signing keys
@@ -304,8 +309,9 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 - **Fake packaging check.** A buyer photographs the pack and an image model spots
   print, colour or font differences. Needs a few hundred real and fake photos per
   brand to train.
-- **AI seller report triage.** Group shopper reports and receipts by suspicious
-  seller, once seller reports exist.
+- **Reading receipt photos.** Triage counts receipts but can't read them yet. A
+  local vision model (for example `qwen2.5vl` in Ollama) could pull the seller name,
+  date and price off each bill.
 - SMS/WhatsApp follow-ups to consented customers
 - Matching seller reports to live marketplace listings automatically
 - Redeeming loyalty points (today brands see balances and export them)

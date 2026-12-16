@@ -42,7 +42,8 @@ export interface AiHealth {
 export interface AiClient {
   /** e.g. "qwen3:8b via Ollama". */
   label: string;
-  chat(req: { messages: AiMessage[]; tools: AiToolSpec[] }): Promise<AiReply>;
+  /** With json: true the model is asked to reply with a single JSON object (no tools). */
+  chat(req: { messages: AiMessage[]; tools: AiToolSpec[]; json?: boolean }): Promise<AiReply>;
   /** Cheap check that the model server is up and the model is installed. */
   health(): Promise<AiHealth>;
 }
@@ -123,7 +124,7 @@ export function openAiCompatibleClient(opts: OpenAiCompatOptions): AiClient {
   return {
     label: `${opts.model} via ${opts.isOllama ? "Ollama" : base}`,
 
-    async chat({ messages, tools }) {
+    async chat({ messages, tools, json }) {
       const res = await call(
         "/v1/chat/completions",
         {
@@ -131,7 +132,8 @@ export function openAiCompatibleClient(opts: OpenAiCompatOptions): AiClient {
           body: JSON.stringify({
             model: opts.model,
             messages: messages.map(toWire),
-            tools: tools.map((t) => ({ type: "function", function: t })),
+            ...(tools.length ? { tools: tools.map((t) => ({ type: "function", function: t })) } : {}),
+            ...(json ? { response_format: { type: "json_object" } } : {}),
             temperature: 0.2,
             stream: false,
           }),

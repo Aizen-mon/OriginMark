@@ -161,3 +161,19 @@ export interface SellerReport {
   receiptId: string | null;
   reportedAt: string;
 }
+
+export interface SellerTriage {
+  source: "ai" | "rules";
+  model: string | null;
+  note?: string;
+  summary: string;
+  sellersConsidered: number;
+  generatedAt: string;
+  groups: {
+    sellers: { id: string; name: string | null; marketplaceLabel: string; status: SellerStatus; score: number; reports: number }[];
+    likelySameSeller: boolean;
+    priority: "high" | "medium" | "low";
+    reason: string;
+    suggestedAction: "request_takedown" | "investigate" | "watch" | "check_if_authorized";
+  }[];
+}

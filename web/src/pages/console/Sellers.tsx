@@ -6,6 +6,7 @@ import { useData } from "@/lib/useData";
 import { formatDateTime, timeAgo } from "@/lib/format";
 import type { Seller, SellerReport, SellerStatus } from "@/lib/types";
 import { useBrand } from "./BrandLayout";
+import { SellerTriagePanel } from "@/components/SellerTriagePanel";
 
 interface SellersData {
   summary: { sellers: number; reports: number; likelyFake: number; blocked: number };
@@ -74,6 +75,16 @@ export default function Sellers() {
             <Stat label="Marked for takedown" value={data.summary.blocked.toLocaleString()} icon={Ban} />
           </div>
         )}
+        {data && data.summary.sellers > 0 && (
+          <SellerTriagePanel
+            brandId={brand.id}
+            onOpenSeller={(id) => {
+              setFilter("all");
+              setOpenId(id);
+              requestAnimationFrame(() => document.getElementById(`seller-${id}`)?.scrollIntoView({ behavior: "smooth", block: "center" }));
+            }}
+          />
+        )}
         <div className="flex flex-wrap gap-1">
           {FILTERS.map((f) => (
             <button
@@ -101,7 +112,7 @@ export default function Sellers() {
         {data && data.sellers.length > 0 && (
           <ul className="space-y-2">
             {data.sellers.map((s) => (
-              <li key={s.id} className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
+              <li key={s.id} id={`seller-${s.id}`} className="rounded-2xl border border-slate-200/80 bg-white shadow-xs">
                 <button
                   className="flex w-full items-center gap-3 p-4 text-left"
                   onClick={() => setOpenId(openId === s.id ? null : s.id)}
