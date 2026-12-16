@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Link, useParams } from "react-router";
-import { AlertTriangle, BadgeCheck, Ban, CheckCircle2, MapPin, PackageX, ShieldX } from "lucide-react";
+import { AlertTriangle, BadgeCheck, Ban, CheckCircle2, FileCheck2, Gift, MapPin, PackageX, ShieldCheck, ShieldX, Star } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { Button, Card, Input, Spinner, cx } from "@/components/ui";
 import { ApiError, publicPost } from "@/lib/http";
 import { getDeviceId } from "@/lib/device";
 import { formatDate, formatDateTime, place, timeAgo } from "@/lib/format";
-import type { ScanResult, ScanStatus } from "@/lib/types";
+import type { ClaimResult, MyRewards, RewardOffer, ScanResult, ScanStatus } from "@/lib/types";
 import { APP_NAME } from "@/config/app";
 
 type Look = { tone: "good" | "warn" | "bad"; icon: typeof BadgeCheck; title: string; text: (r: ScanResult) => ReactNode };
@@ -118,7 +118,29 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
       </div>
 
       {result.canClaim && result.status !== "already_claimed" && (
-        <ClaimCard code={code} phoneCapture={!!result.brand?.phoneCapture} onClaimed={(claim) => onClaimed({ ...result, status: "claimed_by_you", claim, canClaim: false })} />
+        <ClaimCard
+          code={code}
+          offer={result.rewards?.offer ?? null}
+          phoneCapture={!!result.brand?.phoneCapture}
+          onClaimed={(c) =>
+            onClaimed({
+              ...result,
+              status: "claimed_by_you",
+              claim: { claimedAt: c.claimedAt, city: c.city },
+              canClaim: false,
+              rewards: { offer: result.rewards?.offer ?? null, mine: c.rewards },
+            })
+          }
+        />
+      )}
+
+      {result.status === "claimed_by_you" && result.rewards?.mine && (
+        <MyRewardsCard
+          code={code}
+          mine={result.rewards.mine}
+          offer={result.rewards.offer}
+          onRegistered={(mine) => onClaimed({ ...result, rewards: { offer: result.rewards?.offer ?? null, mine } })}
+        />
       )}
 
       {result.product && (
@@ -178,19 +200,69 @@ function Detail({ label, value }: { label: string; value?: string | null }) {
   );
 }
 
+function offerLines(offer: RewardOffer) {
+  const lines: { icon: typeof Gift; text: string }[] = [];
+  if (offer.warrantyMonths) lines.push({ icon: ShieldCheck, text: `${offer.warrantyMonths}-month warranty` });
+  if (offer.loyaltyPoints) lines.push({ icon: Star, text: `${offer.loyaltyPoints} loyalty points` });
+  if (offer.certificate) lines.push({ icon: FileCheck2, text: offer.certificate.label });
+  return lines;
+}
+
+const needsPhone = (offer: RewardOffer | null) => !!offer && (offer.warrantyMonths > 0 || offer.loyaltyPoints > 0);
+
+function PhoneConsent({
+  phone,
+  setPhone,
+  consent,
+  setConsent,
+  required,
+}: {
+  phone: string;
+  setPhone: (v: string) => void;
+  consent: boolean;
+  setConsent: (v: boolean) => void;
+  required?: boolean;
+}) {
+  return (
+    <div className="space-y-2">
+      <Input
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        placeholder={`Phone${required ? "" : " (optional)"}, e.g. +91 98765 43210`}
+        value={phone}
+        onChange={(e) => setPhone(e.target.value)}
+        maxLength={25}
+        required={required}
+        aria-label="Phone number"
+      />
+      {phone.trim() && (
+        <label className="flex items-start gap-2 text-xs text-slate-600">
+          <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
+          I agree the brand may store my number for warranty and rewards, and contact me about this product, offers and
+          safety notices.
+        </label>
+      )}
+    </div>
+  );
+}
+
 function ClaimCard({
   code,
+  offer,
   phoneCapture,
   onClaimed,
 }: {
   code: string;
+  offer: RewardOffer | null;
   phoneCapture: boolean;
-  onClaimed: (claim: { claimedAt: string; city: string | null }) => void;
+  onClaimed: (claim: ClaimResult) => void;
 }) {
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const perks = offer ? offerLines(offer) : [];
 
   async function claim(e: FormEvent) {
     e.preventDefault();
@@ -199,7 +271,7 @@ function ClaimCard({
     try {
       const body: Record<string, unknown> = { code, deviceId: getDeviceId() };
       if (phone.trim()) Object.assign(body, { phone: phone.trim(), consent });
-      const res = await publicPost<{ claim: { claimedAt: string; city: string | null } }>("/claims", body);
+      const res = await publicPost<{ claim: ClaimResult }>("/claims", body);
       onClaimed(res.claim);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't claim this pack");
@@ -210,25 +282,107 @@ function ClaimCard({
 
   return (
     <Card>
-      <h3 className="font-medium text-slate-900">Claim this pack</h3>
-      <p className="mt-1 text-sm text-slate-600">Claiming marks this code as yours. If anyone scans a copy, they'll be warned.</p>
+      <h3 className="font-medium text-slate-900">{perks.length ? "Claim this pack and unlock" : "Claim this pack"}</h3>
+      {perks.length > 0 ? (
+        <ul className="mt-3 space-y-2">
+          {perks.map(({ icon: Icon, text }) => (
+            <li key={text} className="flex items-center gap-2 text-sm text-slate-800">
+              <Icon size={16} className="text-emerald-700" /> {text}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-1 text-sm text-slate-600">Claiming marks this code as yours. If anyone scans a copy, they'll be warned.</p>
+      )}
       <form onSubmit={claim} className="mt-4 space-y-3">
         {phoneCapture && (
-          <div className="space-y-2">
-            <Input type="tel" inputMode="tel" autoComplete="tel" placeholder="Phone (optional), e.g. +91 98765 43210" value={phone} onChange={(e) => setPhone(e.target.value)} maxLength={25} aria-label="Phone number (optional)" />
-            {phone.trim() && (
-              <label className="flex items-start gap-2 text-xs text-slate-600">
-                <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-                I agree the brand may contact me about this product, offers and safety notices.
-              </label>
-            )}
-          </div>
+          <>
+            {needsPhone(offer) && <p className="text-xs text-slate-500">Add your phone to activate the warranty and collect points.</p>}
+            <PhoneConsent phone={phone} setPhone={setPhone} consent={consent} setConsent={setConsent} />
+          </>
         )}
         {error && <p className="text-sm text-red-700">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy || (!!phone.trim() && !consent)}>
           {busy ? "Claiming…" : "Claim this pack"}
         </Button>
       </form>
+    </Card>
+  );
+}
+
+function MyRewardsCard({
+  code,
+  mine,
+  offer,
+  onRegistered,
+}: {
+  code: string;
+  mine: MyRewards;
+  offer: RewardOffer | null;
+  onRegistered: (mine: MyRewards) => void;
+}) {
+  const [phone, setPhone] = useState("");
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const canRegister = !mine.registered && needsPhone(offer);
+  const hasAnything = mine.warrantyUntil || mine.points || mine.certificate || canRegister;
+  if (!hasAnything) return null;
+
+  async function register(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await publicPost<{ rewards: MyRewards }>("/claims/register", { code, deviceId: getDeviceId(), phone: phone.trim(), consent });
+      onRegistered(res.rewards);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't register");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <h3 className="flex items-center gap-2 font-medium text-slate-900">
+        <Gift size={18} className="text-emerald-700" /> Your rewards
+      </h3>
+      <ul className="mt-3 space-y-2 text-sm">
+        {mine.warrantyUntil && (
+          <li className="flex items-center gap-2">
+            <ShieldCheck size={16} className="text-emerald-700" /> Warranty active until <strong>{formatDate(mine.warrantyUntil)}</strong>
+          </li>
+        )}
+        {mine.points > 0 && (
+          <li className="flex items-center gap-2">
+            <Star size={16} className="text-emerald-700" /> +{mine.points} points
+            {mine.totalPoints !== null && <span className="text-slate-500">({mine.totalPoints} total)</span>}
+          </li>
+        )}
+        {mine.certificate && (
+          <li className="flex items-center gap-2">
+            <FileCheck2 size={16} className="text-emerald-700" />
+            <a href={mine.certificate.url} target="_blank" rel="noopener noreferrer" className="text-emerald-700 underline">
+              {mine.certificate.label}
+            </a>
+          </li>
+        )}
+        {mine.registered && mine.phoneLast4 && <li className="text-xs text-slate-500">Registered to phone ending {mine.phoneLast4}</li>}
+      </ul>
+      {canRegister && (
+        <form onSubmit={register} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+          <p className="text-sm text-slate-600">
+            Add your phone to activate {offer?.warrantyMonths ? `your ${offer.warrantyMonths}-month warranty` : "your rewards"}
+            {offer?.loyaltyPoints ? ` and collect ${offer.loyaltyPoints} points` : ""}.
+          </p>
+          <PhoneConsent phone={phone} setPhone={setPhone} consent={consent} setConsent={setConsent} required />
+          {error && <p className="text-sm text-red-700">{error}</p>}
+          <Button type="submit" className="w-full" disabled={busy || !phone.trim() || !consent}>
+            {busy ? "Saving…" : "Activate rewards"}
+          </Button>
+        </form>
+      )}
     </Card>
   );
 }

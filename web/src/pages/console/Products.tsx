@@ -3,12 +3,21 @@ import { Pencil, Plus, Trash2, X } from "lucide-react";
 import { Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Spinner, Table, Td, Textarea } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
-import type { Product } from "@/lib/types";
+import { emptyReward, type Product } from "@/lib/types";
+import { RewardFields, rewardSummary } from "@/components/RewardFields";
 import { useBrand } from "./BrandLayout";
 
 type Draft = Omit<Product, "id" | "attributes"> & { id?: string; attributes: { key: string; value: string }[] };
 
-const blank: Draft = { name: "", sku: "", category: "", description: "", imageUrl: "", attributes: [{ key: "", value: "" }] };
+const blank: Draft = {
+  name: "",
+  sku: "",
+  category: "",
+  description: "",
+  imageUrl: "",
+  attributes: [{ key: "", value: "" }],
+  reward: emptyReward,
+};
 
 export default function Products() {
   const { brand, canEdit } = useBrand();
@@ -56,7 +65,7 @@ export default function Products() {
         {loading && !data && <Spinner />}
         {data && data.products.length === 0 && !draft && <Empty>No products yet. Add your first one to start issuing codes.</Empty>}
         {data && data.products.length > 0 && (
-          <Table head={["Product", "SKU", "Category", "Details", ""]}>
+          <Table head={["Product", "SKU", "Category", "Details", "Claim rewards", ""]}>
             {data.products.map((p) => (
               <tr key={p.id}>
                 <Td>
@@ -69,6 +78,7 @@ export default function Products() {
                     .map(([k, v]) => `${k}: ${v}`)
                     .join(" · ") || "—"}
                 </Td>
+                <Td className="text-xs">{rewardSummary(p.reward)}</Td>
                 <Td className="text-right whitespace-nowrap">
                   {canEdit && (
                     <>
@@ -126,6 +136,7 @@ function ProductForm({ initial, onCancel, onSaved }: { initial: Draft; onCancel:
       description: d.description,
       imageUrl: d.imageUrl,
       attributes: Object.fromEntries(d.attributes.filter((a) => a.key.trim()).map((a) => [a.key.trim(), a.value])),
+      reward: d.reward,
     };
     try {
       if (d.id) await api.send("PUT", `/brands/${brand.id}/products/${d.id}`, payload);
@@ -174,6 +185,11 @@ function ProductForm({ initial, onCancel, onSaved }: { initial: Draft; onCancel:
               </div>
             ))}
           </div>
+        </div>
+        <div>
+          <div className="mb-1 text-sm font-medium text-slate-700">Rewards for buyers who claim</div>
+          <p className="mb-3 text-xs text-slate-500">Applies to every batch of this product unless a batch sets its own.</p>
+          <RewardFields value={d.reward} onChange={(reward) => set({ reward })} />
         </div>
         <ErrorNote message={error} />
         <div className="flex gap-2">

@@ -21,7 +21,7 @@ const nav = [
   { to: "products", label: "Products", icon: Package },
   { to: "batches", label: "Batches & codes", icon: Boxes },
   { to: "alerts", label: "Alerts", icon: Bell },
-  { to: "customers", label: "Customers", icon: Users },
+  { to: "customers", label: "Customers & rewards", icon: Users },
   { to: "settings", label: "Settings", icon: SettingsIcon },
 ];
 

@@ -1,11 +1,12 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router";
-import { FileDown, FileSpreadsheet, Plus, Upload, X } from "lucide-react";
+import { FileDown, FileSpreadsheet, Gift, Plus, Upload, X } from "lucide-react";
+import { RewardFields, rewardSummary } from "@/components/RewardFields";
 import { Badge, Button, Card, Empty, ErrorNote, Field, Input, PageHeader, Select, Spinner, Table, Td } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import { formatDate } from "@/lib/format";
-import type { Batch, Product } from "@/lib/types";
+import { emptyReward, type Batch, type Product, type Reward } from "@/lib/types";
 import { useBrand } from "./BrandLayout";
 
 const MAX_UNITS = 20_000;
@@ -20,6 +21,7 @@ export default function Batches() {
   const [mode, setMode] = useState<"none" | "create" | "import">("none");
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
+  const [editingReward, setEditingReward] = useState<Batch | null>(null);
 
   const [batchData, productData] = data ?? [];
   const products = productData?.products ?? [];
@@ -75,10 +77,20 @@ export default function Batches() {
         )}
         {mode === "create" && <CreateBatch products={products} onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
         {mode === "import" && <ImportBatches onDone={async (saved) => { setMode("none"); if (saved) await reload(); }} />}
+        {editingReward && (
+          <BatchReward
+            batch={editingReward}
+            productReward={products.find((p) => p.id === editingReward.productId)?.reward ?? emptyReward}
+            onDone={async (saved) => {
+              setEditingReward(null);
+              if (saved) await reload();
+            }}
+          />
+        )}
         {loading && !data && <Spinner />}
         {batchData && batchData.batches.length === 0 && products.length > 0 && mode === "none" && <Empty>No batches yet.</Empty>}
         {batchData && batchData.batches.length > 0 && (
-          <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Status", "Codes"]}>
+          <Table head={["Batch", "Product", "Units", "Scanned", "Claimed", "Dates", "Rewards", "Status", "Codes"]}>
             {batchData.batches.map((b) => (
               <tr key={b.id}>
                 <Td className="font-mono text-xs font-medium text-slate-900">{b.batchNumber}</Td>
@@ -98,6 +110,22 @@ export default function Batches() {
                     </>
                   ) : (
                     "—"
+                  )}
+                </Td>
+                <Td className="text-xs">
+                  {b.rewardOverride ? (
+                    <span className="font-medium text-slate-800">{rewardSummary(b.rewardOverride)}</span>
+                  ) : (
+                    <span className="text-slate-500">
+                      {rewardSummary(products.find((p) => p.id === b.productId)?.reward)}
+                      <br />
+                      (product default)
+                    </span>
+                  )}
+                  {canEdit && (
+                    <button className="mt-1 flex items-center gap-1 text-xs text-emerald-700 underline" onClick={() => setEditingReward(b)}>
+                      <Gift size={12} /> Edit
+                    </button>
                   )}
                 </Td>
                 <Td>
@@ -249,6 +277,55 @@ function ImportBatches({ onDone }: { onDone: (saved: boolean) => void }) {
           </Button>
         </form>
       )}
+    </Card>
+  );
+}
+
+function BatchReward({ batch, productReward, onDone }: { batch: Batch; productReward: Reward; onDone: (saved: boolean) => void }) {
+  const { brand } = useBrand();
+  const api = useApi();
+  const [override, setOverride] = useState(batch.rewardOverride !== null);
+  const [reward, setReward] = useState<Reward>(batch.rewardOverride ?? productReward);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.send("PUT", `/brands/${brand.id}/batches/${batch.id}/reward`, { rewardOverride: override ? reward : null });
+      onDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <form onSubmit={save} className="space-y-4">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Rewards for batch {batch.batchNumber}</h2>
+          <Button type="button" variant="ghost" onClick={() => onDone(false)} aria-label="Close">
+            <X size={16} />
+          </Button>
+        </div>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" checked={!override} onChange={() => setOverride(false)} />
+          Use the product's rewards ({rewardSummary(productReward)})
+        </label>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="radio" checked={override} onChange={() => setOverride(true)} />
+          Set different rewards for this batch, e.g. a promo run or its own lab report
+        </label>
+        {override && <RewardFields value={reward} onChange={setReward} />}
+        <ErrorNote message={error} />
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save rewards"}
+        </Button>
+      </form>
     </Card>
   );
 }

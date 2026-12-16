@@ -1,10 +1,18 @@
 import type { Types } from "mongoose";
-import { Alert, Batch, Brand, Claim, Product, ScanEvent, Unit } from "../../db/models.js";
-import { conflict, badRequest } from "../../lib/errors.js";
+import { Alert, Batch, Brand, Claim, Customer, Product, ScanEvent, Unit } from "../../db/models.js";
+import { conflict, badRequest, HttpError } from "../../lib/errors.js";
 import { encrypt, keyedHash } from "../../lib/crypto.js";
 import type { GeoInfo } from "../../lib/geo.js";
 import { verifyCode } from "../codes/codes.js";
 import { serializeProduct } from "../products/routes.js";
+import {
+  addMonths,
+  effectiveReward,
+  hasAnyReward,
+  needsRegistration,
+  publicOffer,
+  type Reward,
+} from "../rewards/rewards.js";
 
 export type ScanStatus =
   | "invalid" // code wasn't minted by any brand (forged or mistyped)
@@ -147,10 +155,15 @@ export async function recordScan(code: string, ctx: ScanContext) {
     }
   }
 
+  const reward = effectiveReward(product, batch);
+  const rewards = await scanRewards(unit, reward, claimedByThisDevice);
+
   return {
     status,
-    brand: { name: brand.name, phoneCapture: !!brand.settings?.phoneCapture },
-    product: serializeProduct(product),
+    brand: { name: brand.name, phoneCapture: !!brand.settings?.phoneCapture || rewards.needsPhone },
+    rewards: { offer: rewards.offer, mine: rewards.mine },
+    // The product's reward config (incl. certificate link) is never public; see `rewards`.
+    product: (({ reward: _reward, ...rest }) => rest)(serializeProduct(product)),
     batch: {
       batchNumber: batch.batchNumber,
       mfgDate: batch.mfgDate ?? null,
@@ -178,28 +191,81 @@ export function normalizePhone(raw: string): string {
   return cleaned.startsWith("+") ? cleaned : `+${cleaned}`;
 }
 
-export async function claimUnit(
-  code: string,
-  input: { deviceId: string; phone?: string; consent?: boolean },
-  ctx: { geo: GeoInfo; pepper: string; masterKey: string },
-) {
+async function loadGenuineUnit(code: string) {
   const verified = await verifyCode(code);
   if (!verified.ok) throw badRequest("This code is not genuine");
   const unit = await Unit.findOne({ serial: verified.parsed.serial, brandId: verified.brandId }).lean();
   if (!unit) throw badRequest("This code is not genuine");
-  const [brand, batch] = await Promise.all([
+  const [brand, batch, product] = await Promise.all([
     Brand.findById(unit.brandId).lean(),
     Batch.findOne({ _id: unit.batchId, brandId: unit.brandId }).lean(),
+    Product.findOne({ _id: unit.productId, brandId: unit.brandId }).lean(),
   ]);
-  if (!brand || !batch) throw badRequest("This code is not genuine");
-  if (batch.status === "recalled") throw badRequest("This batch was recalled and can't be claimed");
+  if (!brand || !batch || !product) throw badRequest("This code is not genuine");
+  return { unit, brand, batch, product, reward: effectiveReward(product, batch) };
+}
 
-  let phone: string | undefined;
-  if (input.phone) {
-    if (!brand.settings?.phoneCapture) throw badRequest("This brand doesn't collect phone numbers");
-    if (!input.consent) throw badRequest("consent: please agree before sharing your phone number");
-    phone = normalizePhone(input.phone);
-  }
+interface PhoneInput {
+  phone?: string;
+  consent?: boolean;
+}
+
+function acceptPhone(input: PhoneInput, allowed: boolean): string | undefined {
+  if (!input.phone) return undefined;
+  if (!allowed) throw badRequest("This brand doesn't collect phone numbers");
+  if (!input.consent) throw badRequest("consent: please agree before sharing your phone number");
+  return normalizePhone(input.phone);
+}
+
+/** Adds the claim to the shopper's loyalty account (created on first claim). */
+async function registerCustomer(brandId: Types.ObjectId, phone: string, points: number, ctx: { pepper: string; masterKey: string }) {
+  const now = new Date();
+  return Customer.findOneAndUpdate(
+    { brandId, phoneHash: keyedHash(`p:${phone}`, ctx.pepper) },
+    {
+      $setOnInsert: { phoneEnc: encrypt(phone, ctx.masterKey), phoneLast4: phone.slice(-4), consentAt: now },
+      $inc: { points, claims: 1 },
+      $set: { lastClaimAt: now },
+    },
+    { upsert: true, new: true },
+  ).lean();
+}
+
+function personalRewards(reward: Reward, registered: boolean, claimedAt: Date) {
+  return {
+    warrantyUntil: registered && reward.warrantyMonths > 0 ? addMonths(claimedAt, reward.warrantyMonths) : undefined,
+    points: registered ? reward.loyaltyPoints : 0,
+    certificateUrl: reward.certificateUrl || undefined,
+    certificateLabel: reward.certificateUrl ? reward.certificateLabel || "Lab report" : undefined,
+    grantedAt: new Date(),
+  };
+}
+
+export type ClaimRewardsView = ReturnType<typeof claimRewardsView>;
+
+export function claimRewardsView(
+  claim: { rewards?: { warrantyUntil?: Date | null; points?: number | null; certificateUrl?: string | null; certificateLabel?: string | null } | null; phoneLast4?: string | null; customerId?: unknown },
+  customer: { points?: number | null } | null,
+) {
+  const r = claim.rewards ?? {};
+  return {
+    registered: !!claim.customerId,
+    phoneLast4: claim.phoneLast4 ?? null,
+    warrantyUntil: r.warrantyUntil ?? null,
+    points: r.points ?? 0,
+    totalPoints: customer?.points ?? null,
+    certificate: r.certificateUrl ? { url: r.certificateUrl, label: r.certificateLabel || "Lab report" } : null,
+  };
+}
+
+export async function claimUnit(
+  code: string,
+  input: { deviceId: string } & PhoneInput,
+  ctx: { geo: GeoInfo; pepper: string; masterKey: string },
+) {
+  const { unit, brand, batch, reward } = await loadGenuineUnit(code);
+  if (batch.status === "recalled") throw badRequest("This batch was recalled and can't be claimed");
+  const phone = acceptPhone(input, !!brand.settings?.phoneCapture || needsRegistration(reward));
 
   const city = cityLabel(ctx.geo);
   const deviceHash = keyedHash(`d:${input.deviceId}`, ctx.pepper);
@@ -211,12 +277,74 @@ export async function claimUnit(
   ).lean();
   if (!claimed) throw conflict("This product was already claimed");
 
-  await Claim.create({
+  const customer = phone ? await registerCustomer(unit.brandId, phone, reward.loyaltyPoints, ctx) : null;
+  const claim = await Claim.create({
     brandId: unit.brandId,
     unitId: unit._id,
     productId: unit.productId,
     city,
-    ...(phone ? { phoneEnc: encrypt(phone, ctx.masterKey), phoneLast4: phone.slice(-4), consentAt: new Date() } : {}),
+    rewards: personalRewards(reward, !!customer, claimed.claimedAt!),
+    ...(phone && customer
+      ? { phoneEnc: encrypt(phone, ctx.masterKey), phoneLast4: phone.slice(-4), consentAt: new Date(), customerId: customer._id }
+      : {}),
   });
-  return { claimedAt: claimed.claimedAt, city: city ?? null };
+  return { claimedAt: claimed.claimedAt, city: city ?? null, rewards: claimRewardsView(claim.toObject(), customer) };
+}
+
+/**
+ * Lets the shopper who claimed a unit add their phone afterwards, to activate the
+ * warranty and collect points. Only the claiming device can do this, once.
+ */
+export async function registerClaim(
+  code: string,
+  input: { deviceId: string; phone: string; consent?: boolean },
+  ctx: { pepper: string; masterKey: string },
+) {
+  const { unit, brand, reward } = await loadGenuineUnit(code);
+  const deviceHash = keyedHash(`d:${input.deviceId}`, ctx.pepper);
+  if (!unit.claimedAt || unit.claimDeviceHash !== deviceHash) {
+    throw new HttpError(403, "Only the person who claimed this pack can register it", "forbidden");
+  }
+  const phone = acceptPhone(input, !!brand.settings?.phoneCapture || needsRegistration(reward))!;
+
+  // Reserve the claim first so a double submit can't award points twice.
+  const reserved = await Claim.findOneAndUpdate(
+    { brandId: unit.brandId, unitId: unit._id, customerId: { $exists: false }, "rewards.registering": { $ne: true } },
+    { $set: { "rewards.registering": true } },
+  ).lean();
+  if (!reserved) throw conflict("This pack is already registered");
+
+  const customer = await registerCustomer(unit.brandId, phone, reward.loyaltyPoints, ctx);
+  const granted = personalRewards(reward, true, unit.claimedAt);
+  const claim = await Claim.findOneAndUpdate(
+    { _id: reserved._id },
+    {
+      $set: {
+        customerId: customer!._id,
+        phoneEnc: encrypt(phone, ctx.masterKey),
+        phoneLast4: phone.slice(-4),
+        consentAt: new Date(),
+        rewards: granted,
+      },
+    },
+    { new: true },
+  ).lean();
+  return { rewards: claimRewardsView(claim!, customer) };
+}
+
+/** Rewards for the scan response: the offer, plus the claimer's own perks on their device. */
+export async function scanRewards(
+  unit: { _id: Types.ObjectId; brandId: Types.ObjectId },
+  reward: Reward,
+  claimedByThisDevice: boolean,
+) {
+  let mine: ClaimRewardsView | null = null;
+  if (claimedByThisDevice) {
+    const claim = await Claim.findOne({ brandId: unit.brandId, unitId: unit._id }).lean();
+    if (claim) {
+      const customer = claim.customerId ? await Customer.findOne({ brandId: unit.brandId, _id: claim.customerId }).lean() : null;
+      mine = claimRewardsView(claim, customer);
+    }
+  }
+  return { offer: hasAnyReward(reward) ? publicOffer(reward) : null, mine, needsPhone: needsRegistration(reward) };
 }

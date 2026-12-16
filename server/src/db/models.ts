@@ -45,6 +45,20 @@ const signingKeySchema = new Schema(
   opts,
 );
 
+/**
+ * What a shopper gets for claiming a unit. A perk is on when its value is set:
+ * warrantyMonths > 0, loyaltyPoints > 0, certificateUrl non-empty.
+ */
+const rewardSchema = new Schema(
+  {
+    warrantyMonths: { type: Number, default: 0, min: 0, max: 120 },
+    loyaltyPoints: { type: Number, default: 0, min: 0, max: 100_000 },
+    certificateUrl: { type: String, default: "", maxlength: 500 },
+    certificateLabel: { type: String, default: "", maxlength: 80 },
+  },
+  { _id: false },
+);
+
 const productSchema = new Schema(
   {
     brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
@@ -55,6 +69,7 @@ const productSchema = new Schema(
     imageUrl: { type: String, default: "", maxlength: 500 },
     // Free-form product facts shown on the scan page (flavour, size, net weight...).
     attributes: { type: Map, of: String, default: {} },
+    reward: { type: rewardSchema, default: () => ({}) },
   },
   opts,
 );
@@ -69,6 +84,8 @@ const batchSchema = new Schema(
     mfgDate: { type: Date },
     expiryDate: { type: Date },
     status: { type: String, enum: ["active", "recalled"], default: "active" },
+    // When set, replaces the product's reward for units in this batch.
+    rewardOverride: { type: rewardSchema, default: null },
     createdBy: { type: String, required: true },
   },
   opts,
@@ -148,10 +165,40 @@ const claimSchema = new Schema(
     phoneEnc: { type: String, select: false },
     phoneLast4: String,
     consentAt: Date,
+    customerId: { type: Schema.Types.ObjectId, ref: "Customer" },
+    // Perks granted for this claim (snapshotted, so later config changes don't alter them).
+    rewards: {
+      warrantyUntil: Date,
+      points: { type: Number, default: 0 },
+      certificateUrl: String,
+      certificateLabel: String,
+      grantedAt: Date,
+      registering: Boolean,
+    },
   },
   opts,
 );
 claimSchema.index({ brandId: 1, createdAt: -1 });
+
+/**
+ * A registered shopper of one brand, keyed by a keyed hash of their phone so the
+ * same number collects points across claims without being stored in clear text.
+ */
+const customerSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
+    phoneHash: { type: String, required: true },
+    phoneEnc: { type: String, required: true, select: false },
+    phoneLast4: { type: String, required: true },
+    points: { type: Number, default: 0 },
+    claims: { type: Number, default: 0 },
+    consentAt: { type: Date, required: true },
+    lastClaimAt: Date,
+  },
+  opts,
+);
+customerSchema.index({ brandId: 1, phoneHash: 1 }, { unique: true });
+customerSchema.index({ brandId: 1, points: -1 });
 
 export const Brand = mongoose.model("Brand", brandSchema);
 export const Membership = mongoose.model("Membership", membershipSchema);
@@ -162,6 +209,7 @@ export const Unit = mongoose.model("Unit", unitSchema);
 export const ScanEvent = mongoose.model("ScanEvent", scanEventSchema);
 export const Alert = mongoose.model("Alert", alertSchema);
 export const Claim = mongoose.model("Claim", claimSchema);
+export const Customer = mongoose.model("Customer", customerSchema);
 
 export type BrandDoc = InferSchemaType<typeof brandSchema> & { _id: Types.ObjectId };
 export type Role = "owner" | "admin" | "viewer";

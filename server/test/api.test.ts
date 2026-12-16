@@ -298,7 +298,7 @@ describe("optional phone capture", () => {
     await api.post("/api/public/claims").send({ code: c1, deviceId, phone: "+91 98765 43210", consent: true }).expect(201);
     await api.post("/api/public/claims").send({ code: c2, deviceId }).expect(201);
 
-    const customers = (await api.get(`/api/brands/${brand.id}/customers`).set(as(ALICE))).body.customers;
+    const customers = (await api.get(`/api/brands/${brand.id}/customers`).set(as(ALICE))).body.claims;
     expect(customers).toHaveLength(2);
     expect(customers.map((c: { phone: string | null }) => c.phone)).toContain("•••• 3210");
     expect(JSON.stringify(customers)).not.toContain("9876543210");
