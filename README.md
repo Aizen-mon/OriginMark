@@ -11,12 +11,14 @@ no login. You see where copies show up.
 
 | For shoppers | For brands |
 | --- | --- |
-| Scan the QR on the pack and see the product, batch and dates | Separate workspace per brand, with owner / admin / viewer roles |
+| Scan the QR with any phone camera, or with the in-app scanner at `/scan` (with photo upload and type-the-code fallbacks) |
+| See the product, batch and dates | Separate workspace per brand, with owner / admin / viewer roles |
 | Get a clear verdict: genuine, already claimed, seen in several cities, recalled, or fake | Add any product with free-form details (flavour, size, net weight…) |
 | Claim the pack so nobody else can reuse the code | Create a batch and get one signed code per unit; download print-ready PDF labels or CSV |
 | See the city and time of earlier scans of the same code | Upload many batches at once from CSV |
 | Optionally leave a phone number, only with consent | Dashboard: scans by city, scans over time, hotspot map, duplicate alerts |
-| | Recall a batch; export consented customer phones |
+| Unlock rewards by claiming: warranty, loyalty points, lab report | Set claim rewards per product, override them per batch |
+| | See who claimed, loyalty members and points; recall a batch; export registered customers |
 
 ### How a code works
 
@@ -51,6 +53,21 @@ approximate city and time:
 
 Rescans from the same device within 10 minutes don't count twice.
 
+### Customer rewards
+
+Brands give buyers a reason to claim (and so register as the real owner):
+
+- **Warranty**: N months from the claim date.
+- **Loyalty points**: N points per claim, added up per phone number within the brand.
+- **Lab report / certificate link**: an https link revealed only to the buyer who claimed.
+
+Rewards are set on each product and can be replaced for a single batch (a promo
+run, or a batch with its own lab report). Warranty and points are tied to a person,
+so they need the buyer's phone with consent, either when claiming or afterwards
+from the same device. The certificate is unlocked by claiming alone. Granted
+rewards are stored with the claim, so later config changes don't alter them.
+Phones are encrypted; loyalty accounts are matched by a keyed hash of the number.
+
 ## Project layout
 
 ```
@@ -63,6 +80,7 @@ server/                 Express 5 + TypeScript API (MongoDB / Mongoose)
     batches/              batch creation, CSV import, PDF/CSV code export
     codes/                Ed25519 code format, signing and verification
     scans/                public scan + claim endpoints, duplicate logic
+    rewards/              warranty / points / certificate rules
     dashboard/ alerts/ customers/
   test/                   Vitest + Supertest against a real (in-memory) MongoDB
 web/                    React 19 + Vite + Tailwind 4 + TypeScript
@@ -92,6 +110,18 @@ npm run dev
 Open http://localhost:5173/app, sign in, create a workspace, add a product, create
 a batch and download the labels. Scan one with your phone (or open its link from
 the CSV) to see the shopper page.
+
+### Testing the camera scanner on your phone
+
+Browsers only allow the camera on https (or on `localhost`). To try the scanner
+from a phone on the same Wi-Fi, run the web app with a self-signed certificate:
+
+```bash
+npm run dev:https --workspace web
+```
+
+Open the `https://<your-computer-ip>:5173/scan` address it prints on your phone and
+accept the certificate warning.
 
 ### Tests
 
@@ -152,4 +182,5 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 - Blockchain anchoring and AI fraud scoring (deliberately left out for now)
 - Email invites for teammates (today you add a teammate by their Clerk user ID)
 - Signing key rotation UI
-- SMS/WhatsApp follow-ups to consented customers
+- SMS/WhatsApp follow-ups to consented customers, and phone OTP before granting rewards
+- Redeeming loyalty points (today brands see balances and export them)

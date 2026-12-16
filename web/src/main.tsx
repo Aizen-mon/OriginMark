@@ -8,23 +8,32 @@ import { Spinner } from "./components/ui";
 
 // The brand console (Clerk, charts, map) is split out so the public scan page stays light.
 const BrandConsole = lazy(() => import("./pages/console/BrandConsole"));
+const Scanner = lazy(() => import("./pages/Scanner"));
+
+const loading = (
+  <div className="flex min-h-screen items-center justify-center">
+    <Spinner />
+  </div>
+);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <BrowserRouter>
       <Routes>
         <Route path="/" element={<Landing />} />
+        <Route
+          path="/scan"
+          element={
+            <Suspense fallback={loading}>
+              <Scanner />
+            </Suspense>
+          }
+        />
         <Route path="/s/:code" element={<ScanPage />} />
         <Route
           path="/app/*"
           element={
-            <Suspense
-              fallback={
-                <div className="flex min-h-screen items-center justify-center">
-                  <Spinner />
-                </div>
-              }
-            >
+            <Suspense fallback={loading}>
               <BrandConsole />
             </Suspense>
           }

@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { body } from "../../middleware/validate.js";
 import type { AppDeps } from "../../deps.js";
-import { claimUnit, recordScan } from "./service.js";
+import { claimUnit, recordScan, registerClaim } from "./service.js";
 
 const deviceId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "invalid device id");
 const clientCoords = z
@@ -48,6 +48,16 @@ export function scanRoutes(deps: AppDeps): Router {
       masterKey: deps.env.MASTER_ENCRYPTION_KEY,
     });
     res.status(201).json({ claim: result });
+  });
+
+  /** The claimer adds a phone after claiming, to activate warranty and collect points. */
+  r.post("/claims/register", async (req, res) => {
+    const input = body(req, claimInput.extend({ phone: z.string().min(1).max(25) }));
+    const result = await registerClaim(input.code, input, {
+      pepper: deps.env.HASH_PEPPER,
+      masterKey: deps.env.MASTER_ENCRYPTION_KEY,
+    });
+    res.json(result);
   });
 
   return r;

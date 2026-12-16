@@ -5,8 +5,18 @@ export interface Brand {
   name: string;
   slug: string;
   role: Role;
+  openAlerts?: number;
   settings: { phoneCapture: boolean; cityAlertThreshold: number };
 }
+
+export interface Reward {
+  warrantyMonths: number;
+  loyaltyPoints: number;
+  certificateUrl: string;
+  certificateLabel: string;
+}
+
+export const emptyReward: Reward = { warrantyMonths: 0, loyaltyPoints: 0, certificateUrl: "", certificateLabel: "" };
 
 export interface Product {
   id: string;
@@ -16,6 +26,7 @@ export interface Product {
   description: string;
   imageUrl: string;
   attributes: Record<string, string>;
+  reward: Reward;
 }
 
 export interface Batch {
@@ -28,6 +39,7 @@ export interface Batch {
   mfgDate: string | null;
   expiryDate: string | null;
   status: "active" | "recalled";
+  rewardOverride: Reward | null;
   unitsScanned: number;
   unitsClaimed: number;
   createdAt: string;
@@ -48,7 +60,7 @@ export interface Alert {
 
 export interface Dashboard {
   range: { days: number };
-  totals: { units: number; batches: number; scans: number; warnings: number; claims: number; openAlerts: number };
+  totals: { products: number; scansAllTime: number; units: number; batches: number; scans: number; warnings: number; claims: number; openAlerts: number };
   byCity: { city: string; country: string | null; scans: number; warnings: number }[];
   byDay: { date: string; scans: number; warnings: number }[];
   hotspots: { lat: number; lng: number; scans: number; warnings: number; city: string | null }[];
@@ -63,10 +75,32 @@ export type ScanStatus =
   | "suspicious"
   | "recalled";
 
+export interface RewardOffer {
+  warrantyMonths: number;
+  loyaltyPoints: number;
+  certificate: { label: string } | null;
+}
+
+export interface MyRewards {
+  registered: boolean;
+  phoneLast4: string | null;
+  warrantyUntil: string | null;
+  points: number;
+  totalPoints: number | null;
+  certificate: { url: string; label: string } | null;
+}
+
+export interface ClaimResult {
+  claimedAt: string;
+  city: string | null;
+  rewards: MyRewards;
+}
+
 export interface ScanResult {
   status: ScanStatus;
   brand?: { name: string; phoneCapture: boolean };
-  product?: Product;
+  product?: Omit<Product, "reward">;
+  rewards?: { offer: RewardOffer | null; mine: MyRewards | null };
   batch?: { batchNumber: string; mfgDate: string | null; expiryDate: string | null; recalled: boolean };
   unit?: { seq: number; scanCount: number; firstScanAt: string };
   previousScans?: { at: string; city: string | null; country: string | null }[];

@@ -10,6 +10,7 @@ import { body } from "../../middleware/validate.js";
 import { formatCode, scanUrl } from "../codes/codes.js";
 import { createBatchWithUnits, MAX_UNITS_PER_BATCH } from "./service.js";
 import type { AppDeps } from "../../deps.js";
+import { normalizeReward, rewardInput, type Reward } from "../rewards/rewards.js";
 
 const batchNumber = z
   .string()
@@ -28,6 +29,7 @@ const createBatchInput = z.object({
   quantity: z.number().int().min(1).max(MAX_UNITS_PER_BATCH),
   mfgDate: optionalDate,
   expiryDate: optionalDate,
+  rewardOverride: rewardInput.nullable().optional(),
 });
 
 const importInput = z.object({ csv: z.string().min(1).max(500_000) });
@@ -47,6 +49,7 @@ function serializeBatch(
     mfgDate?: Date | null;
     expiryDate?: Date | null;
     status: string;
+    rewardOverride?: Partial<Reward> | null;
     createdAt?: Date;
   },
   extra: Record<string, unknown> = {},
@@ -59,6 +62,7 @@ function serializeBatch(
     mfgDate: b.mfgDate ?? null,
     expiryDate: b.expiryDate ?? null,
     status: b.status,
+    rewardOverride: b.rewardOverride ? normalizeReward(b.rewardOverride) : null,
     createdAt: b.createdAt,
     ...extra,
   };
@@ -165,6 +169,18 @@ export function batchRoutes(deps: AppDeps): Router {
     const batch = await Batch.findOneAndUpdate(
       { ...brandScope(req), _id: batchId(req.params.batchId) },
       { $set: { status: recalled ? "recalled" : "active" } },
+      { new: true },
+    ).lean();
+    if (!batch) throw notFound("Batch");
+    res.json({ batch: serializeBatch(batch) });
+  });
+
+  /** Set (or clear with null) a reward that replaces the product's reward for this batch. */
+  r.put("/:batchId/reward", requireMembership("admin"), async (req, res) => {
+    const { rewardOverride } = body(req, z.object({ rewardOverride: rewardInput.nullable() }));
+    const batch = await Batch.findOneAndUpdate(
+      { ...brandScope(req), _id: batchId(req.params.batchId) },
+      { $set: { rewardOverride } },
       { new: true },
     ).lean();
     if (!batch) throw notFound("Batch");

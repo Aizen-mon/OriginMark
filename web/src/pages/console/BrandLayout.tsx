@@ -1,8 +1,8 @@
-import { NavLink, Outlet, useOutletContext, useParams, Link } from "react-router";
+import { NavLink, Outlet, useOutletContext, useParams, Link, useLocation } from "react-router";
 import { UserButton } from "@clerk/react";
-import { Bell, Boxes, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
+import { Bell, Boxes, Camera, ChevronsUpDown, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
 import { Logo } from "@/components/Logo";
-import { ErrorNote, Spinner, cx } from "@/components/ui";
+import { Button, Skeleton, cx } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import type { Brand } from "@/lib/types";
@@ -20,86 +20,158 @@ const nav = [
   { to: "", label: "Dashboard", icon: LayoutDashboard, end: true },
   { to: "products", label: "Products", icon: Package },
   { to: "batches", label: "Batches & codes", icon: Boxes },
-  { to: "alerts", label: "Alerts", icon: Bell },
-  { to: "customers", label: "Customers", icon: Users },
+  { to: "alerts", label: "Alerts", icon: Bell, badge: true },
+  { to: "customers", label: "Customers & rewards", icon: Users },
   { to: "settings", label: "Settings", icon: SettingsIcon },
 ];
 
+function BrandAvatar({ name, className }: { name: string; className?: string }) {
+  return (
+    <span
+      className={cx(
+        "grid flex-none place-items-center rounded-lg bg-gradient-to-br from-brand-600 to-brand-800 font-semibold text-white",
+        className ?? "h-8 w-8 text-sm",
+      )}
+    >
+      {name.trim()[0]?.toUpperCase()}
+    </span>
+  );
+}
+
+function LayoutSkeleton() {
+  return (
+    <div className="flex min-h-screen" aria-busy="true">
+      <aside className="hidden w-64 flex-none border-r border-slate-200 bg-white p-4 md:block">
+        <Skeleton className="h-8 w-36" />
+        <Skeleton className="mt-8 h-12 w-full" />
+        <div className="mt-6 space-y-2">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Skeleton key={i} className="h-8 w-full" />
+          ))}
+        </div>
+      </aside>
+      <main className="flex-1 p-8">
+        <Skeleton className="h-8 w-56" />
+        <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-24" />
+          ))}
+        </div>
+        <Skeleton className="mt-6 h-72 w-full" />
+      </main>
+    </div>
+  );
+}
+
 export default function BrandLayout() {
   const { brandId = "" } = useParams();
+  const { pathname } = useLocation();
   const api = useApi();
-  const { data, error, loading, reload } = useData(() => api.get<{ brand: Brand }>(`/brands/${brandId}`), [brandId]);
+  // Reload on navigation so the alerts badge stays current.
+  const { data, error, loading, reload } = useData(() => api.get<{ brand: Brand }>(`/brands/${brandId}`), [brandId, pathname]);
 
-  if (loading && !data) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <Spinner />
-      </div>
-    );
-  }
+  if (loading && !data) return <LayoutSkeleton />;
   if (error || !data) {
     return (
-      <div className="mx-auto max-w-md p-10">
-        <ErrorNote message={error ?? "Workspace not found"} />
-        <Link to="/app?all" className="mt-4 block text-sm text-emerald-700">
-          Back to workspaces
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 p-6 text-center">
+        <Logo />
+        <p className="text-sm text-slate-600">{error ?? "This workspace doesn't exist, or you don't have access to it."}</p>
+        <Link to="/app?all">
+          <Button variant="secondary">Back to your workspaces</Button>
         </Link>
       </div>
     );
   }
 
+  const brand = data.brand;
   const base = `/app/${brandId}`;
-  const ctx: BrandContext = { brand: data.brand, base, canEdit: data.brand.role !== "viewer", reloadBrand: reload };
+  const ctx: BrandContext = { brand, base, canEdit: brand.role !== "viewer", reloadBrand: reload };
+  const linkCls = ({ isActive }: { isActive: boolean }) =>
+    cx(
+      "group flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm transition-colors",
+      isActive ? "bg-brand-50 font-medium text-brand-800" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900",
+    );
 
   return (
     <div className="flex min-h-screen">
-      <aside className="hidden w-60 flex-none flex-col border-r border-slate-200 bg-white px-3 py-5 md:flex">
-        <div className="px-2">
-          <Logo />
-        </div>
-        <Link to="/app?all" className="mt-6 block rounded-lg px-2 py-1.5 text-sm hover:bg-slate-50">
-          <div className="truncate font-medium text-slate-900">{data.brand.name}</div>
-          <div className="text-xs text-slate-500 capitalize">{data.brand.role}</div>
-        </Link>
-        <nav className="mt-4 space-y-0.5">
-          {nav.map(({ to, label, icon: Icon, end }) => (
-            <NavLink
-              key={label}
-              to={to ? `${base}/${to}` : base}
-              end={end}
-              className={({ isActive }) =>
-                cx(
-                  "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm",
-                  isActive ? "bg-emerald-50 font-medium text-emerald-800" : "text-slate-600 hover:bg-slate-50",
-                )
-              }
+      <aside className="hidden w-64 flex-none border-r border-slate-200 bg-white md:block">
+        <div className="sticky top-0 flex h-screen flex-col px-3 py-5">
+          <div className="px-2">
+            <Logo />
+          </div>
+          <Link
+            to="/app?all"
+            className="mt-6 flex items-center gap-2.5 rounded-xl border border-slate-200 px-2.5 py-2 hover:bg-slate-50"
+          >
+            <BrandAvatar name={brand.name} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-sm font-medium text-slate-900">{brand.name}</div>
+              <div className="text-xs text-slate-500 capitalize">{brand.role}</div>
+            </div>
+            <ChevronsUpDown size={15} className="text-slate-400" />
+          </Link>
+          <nav className="mt-5 space-y-0.5">
+            {nav.map(({ to, label, icon: Icon, end, badge }) => (
+              <NavLink key={label} to={to ? `${base}/${to}` : base} end={end} className={linkCls}>
+                <Icon size={17} className="opacity-80" />
+                <span className="flex-1">{label}</span>
+                {badge && !!brand.openAlerts && (
+                  <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800 tabular-nums">
+                    {brand.openAlerts}
+                  </span>
+                )}
+              </NavLink>
+            ))}
+          </nav>
+          <div className="mt-auto space-y-3">
+            <Link
+              to="/scan"
+              target="_blank"
+              className="flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             >
-              <Icon size={16} /> {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="mt-auto px-2">
-          <UserButton />
+              <Camera size={17} className="opacity-80" /> Scan a code
+            </Link>
+            <div className="flex items-center gap-2.5 border-t border-slate-100 px-2.5 pt-4">
+              <UserButton />
+              <span className="text-xs text-slate-500">Your account</span>
+            </div>
+          </div>
         </div>
       </aside>
+
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-          <Logo />
-          <UserButton />
+        <div className="sticky top-0 z-[1000] border-b border-slate-200 bg-white/90 backdrop-blur md:hidden">
+          <div className="flex items-center justify-between px-4 py-3">
+            <Link to="/app?all" className="flex min-w-0 items-center gap-2">
+              <BrandAvatar name={brand.name} className="h-7 w-7 text-xs" />
+              <span className="truncate text-sm font-semibold">{brand.name}</span>
+            </Link>
+            <div className="flex items-center gap-3">
+              <Link to="/scan" target="_blank" aria-label="Scan a code" className="text-slate-600">
+                <Camera size={20} />
+              </Link>
+              <UserButton />
+            </div>
+          </div>
+          <nav className="flex gap-1 overflow-x-auto px-2 pb-2">
+            {nav.map(({ to, label, end }) => (
+              <NavLink
+                key={label}
+                to={to ? `${base}/${to}` : base}
+                end={end}
+                className={({ isActive }) =>
+                  cx(
+                    "rounded-full px-3 py-1 text-sm whitespace-nowrap",
+                    isActive ? "bg-brand-700 text-white" : "bg-slate-100 text-slate-600",
+                  )
+                }
+              >
+                {label}
+              </NavLink>
+            ))}
+          </nav>
         </div>
-        <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-2 md:hidden">
-          {nav.map(({ to, label, end }) => (
-            <NavLink
-              key={label}
-              to={to ? `${base}/${to}` : base}
-              end={end}
-              className={({ isActive }) => cx("rounded-md px-2.5 py-1 text-sm whitespace-nowrap", isActive ? "bg-emerald-50 text-emerald-800" : "text-slate-600")}
-            >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <main className="mx-auto max-w-6xl p-4 md:p-8">
+        <main className="mx-auto max-w-6xl px-4 py-6 md:px-8 md:py-8">
           <Outlet context={ctx} />
         </main>
       </div>

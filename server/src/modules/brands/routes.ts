@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Brand, Membership, SigningKey } from "../../db/models.js";
+import { Alert, Brand, Membership, SigningKey } from "../../db/models.js";
 import { conflict, notFound, badRequest } from "../../lib/errors.js";
 import { cleanText, slugify } from "../../lib/text.js";
 import { randomId } from "../../lib/crypto.js";
@@ -47,7 +47,8 @@ export function brandRoutes(deps: AppDeps): Router {
   });
 
   r.get("/brands/:brandId", requireMembership(), async (req, res) => {
-    res.json({ brand: { ...publicBrand(req.brand!), role: req.role } });
+    const openAlerts = await Alert.countDocuments({ ...brandScope(req), status: "open" });
+    res.json({ brand: { ...publicBrand(req.brand!), role: req.role, openAlerts } });
   });
 
   r.patch("/brands/:brandId", requireMembership("admin"), async (req, res) => {

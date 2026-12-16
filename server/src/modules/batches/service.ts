@@ -12,6 +12,7 @@ export interface NewBatch {
   quantity: number;
   mfgDate?: Date;
   expiryDate?: Date;
+  rewardOverride?: Record<string, unknown> | null;
 }
 
 export async function createBatchWithUnits(

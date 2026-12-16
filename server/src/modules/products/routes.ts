@@ -6,6 +6,7 @@ import { conflict, notFound } from "../../lib/errors.js";
 import { cleanText, escapeRegex } from "../../lib/text.js";
 import { brandScope, requireMembership } from "../../middleware/tenant.js";
 import { body, query } from "../../middleware/validate.js";
+import { emptyReward, normalizeReward, rewardInput, type Reward } from "../rewards/rewards.js";
 
 const text = (max: number) => z.string().max(max).transform(cleanText);
 
@@ -25,6 +26,7 @@ export const productInput = z.object({
     .refine((o) => Object.keys(o).length <= 20, "at most 20 attributes")
     .optional()
     .default({}),
+  reward: rewardInput.optional().default(emptyReward),
 });
 
 const listQuery = z.object({ q: z.string().max(80).optional() });
@@ -37,6 +39,7 @@ export function serializeProduct(p: {
   description?: string | null;
   imageUrl?: string | null;
   attributes?: Map<string, string> | Record<string, string> | null;
+  reward?: Partial<Reward> | null;
   createdAt?: Date;
 }) {
   const attrs = p.attributes instanceof Map ? Object.fromEntries(p.attributes) : (p.attributes ?? {});
@@ -48,6 +51,7 @@ export function serializeProduct(p: {
     description: p.description ?? "",
     imageUrl: p.imageUrl ?? "",
     attributes: attrs,
+    reward: normalizeReward(p.reward),
     createdAt: p.createdAt,
   };
 }

@@ -1,8 +1,20 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle } from "lucide-react";
-import { Card, Empty, ErrorNote, PageHeader, Select, Spinner, Stat } from "@/components/ui";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CheckCircle2,
+  Circle,
+  Gift,
+  Package,
+  QrCode,
+  ScanLine,
+  ShieldAlert,
+  ShieldX,
+} from "lucide-react";
+import { Button, Card, CardTitle, ErrorNote, PageHeader, Select, Skeleton, Stat, cx } from "@/components/ui";
 import { HotspotMap } from "@/components/HotspotMap";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
@@ -11,13 +23,125 @@ import type { Alert, Dashboard as DashboardData } from "@/lib/types";
 import { useBrand } from "./BrandLayout";
 
 const GREEN = "#047857";
-const AMBER = "#d97706";
+const AMBER = "#f59e0b";
+
+/** One point per day in the range, so quiet days show as zero rather than vanishing. */
+function fillDays(byDay: DashboardData["byDay"], days: number) {
+  const map = new Map(byDay.map((d) => [d.date, d]));
+  const out = [];
+  const today = new Date();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - i));
+    const key = d.toISOString().slice(0, 10);
+    const hit = map.get(key);
+    out.push({
+      date: key,
+      label: d.toLocaleDateString(undefined, { day: "numeric", month: "short", timeZone: "UTC" }),
+      scans: hit?.scans ?? 0,
+      warnings: hit?.warnings ?? 0,
+    });
+  }
+  return out;
+}
+
+function Onboarding({ totals, base }: { totals: DashboardData["totals"]; base: string }) {
+  const steps = [
+    {
+      done: totals.products > 0,
+      title: "Add your first product",
+      text: "Name, SKU and the details shoppers will see.",
+      to: `${base}/products`,
+      cta: "Add product",
+    },
+    {
+      done: totals.batches > 0,
+      title: "Create a batch of codes",
+      text: "One signed code per unit you'll ship.",
+      to: `${base}/batches`,
+      cta: "Create batch",
+    },
+    {
+      done: totals.batches > 0,
+      title: "Download and print labels",
+      text: "A4 label sheets or a CSV for your print vendor.",
+      to: `${base}/batches`,
+      cta: "Get labels",
+    },
+    {
+      done: totals.scansAllTime > 0,
+      title: "Scan your first pack",
+      text: "Use any phone camera, or the in-app scanner.",
+      to: "/scan",
+      cta: "Open scanner",
+    },
+  ];
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) return null;
+  const next = steps.findIndex((s) => !s.done);
+  return (
+    <Card className="overflow-hidden p-0">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+        <div>
+          <h2 className="font-semibold text-slate-900">Get your brand protected</h2>
+          <p className="text-sm text-slate-500">
+            {done} of {steps.length} done
+          </p>
+        </div>
+        <div className="h-2 w-40 overflow-hidden rounded-full bg-slate-100">
+          <div className="h-full rounded-full bg-brand-600 transition-all" style={{ width: `${(done / steps.length) * 100}%` }} />
+        </div>
+      </div>
+      <ol className="divide-y divide-slate-100">
+        {steps.map((s, i) => (
+          <li key={s.title} className={cx("flex items-center gap-4 px-5 py-3.5", i === next && "bg-brand-50/50")}>
+            {s.done ? (
+              <CheckCircle2 size={20} className="flex-none text-brand-600" />
+            ) : (
+              <Circle size={20} className="flex-none text-slate-300" />
+            )}
+            <div className="min-w-0 flex-1">
+              <div className={cx("text-sm font-medium", s.done ? "text-slate-400 line-through" : "text-slate-900")}>
+                {s.title}
+              </div>
+              {!s.done && <div className="text-xs text-slate-500">{s.text}</div>}
+            </div>
+            {i === next && (
+              <Link to={s.to} target={s.to === "/scan" ? "_blank" : undefined}>
+                <Button size="sm">
+                  {s.cta} <ArrowRight size={13} />
+                </Button>
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </Card>
+  );
+}
+
+const alertIcon = { multi_city: AlertTriangle, post_claim_scan: ShieldAlert, forged_code: ShieldX };
+
+function DashboardSkeleton() {
+  return (
+    <div className="space-y-6" aria-busy="true">
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <Skeleton key={i} className="h-[104px] rounded-2xl" />
+        ))}
+      </div>
+      <div className="grid gap-6 lg:grid-cols-5">
+        <Skeleton className="h-96 rounded-2xl lg:col-span-3" />
+        <Skeleton className="h-96 rounded-2xl lg:col-span-2" />
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const { brand, base } = useBrand();
   const api = useApi();
   const [days, setDays] = useState(30);
-  const { data, error, loading } = useData(
+  const { data, error } = useData(
     () =>
       Promise.all([
         api.get<DashboardData>(`/brands/${brand.id}/dashboard?days=${days}`),
@@ -27,110 +151,196 @@ export default function Dashboard() {
   );
 
   const [d, alertData] = data ?? [];
-  const cityData = d?.byCity.map((c) => ({ ...c, genuine: c.scans - c.warnings })) ?? [];
+  const series = useMemo(() => (d ? fillDays(d.byDay, days) : []), [d, days]);
+  const cityData = d?.byCity.map((c) => ({ ...c, normal: c.scans - c.warnings })) ?? [];
 
   return (
     <>
       <PageHeader
         title="Dashboard"
-        subtitle={`Scans of ${brand.name} products`}
+        subtitle={`How ${brand.name} products are being scanned`}
         actions={
-          <Select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Date range" className="w-36">
+          <Select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Date range" className="w-40">
             <option value={7}>Last 7 days</option>
             <option value={30}>Last 30 days</option>
             <option value={90}>Last 90 days</option>
-            <option value={365}>Last year</option>
+            <option value={365}>Last 12 months</option>
           </Select>
         }
       />
       <ErrorNote message={error} />
-      {loading && !d && <Spinner />}
+      {!d && !error && <DashboardSkeleton />}
       {d && (
         <div className="space-y-6">
+          <Onboarding totals={d.totals} base={base} />
+
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-6">
-            <Stat label="Scans" value={d.totals.scans.toLocaleString()} />
-            <Stat label="Warnings" value={d.totals.warnings.toLocaleString()} tone={d.totals.warnings ? "warn" : undefined} />
-            <Stat label="Open alerts" value={d.totals.openAlerts} tone={d.totals.openAlerts ? "warn" : undefined} />
-            <Stat label="Claims" value={d.totals.claims.toLocaleString()} />
-            <Stat label="Codes issued" value={d.totals.units.toLocaleString()} />
-            <Stat label="Batches" value={d.totals.batches} />
+            <Stat label="Scans" value={d.totals.scans.toLocaleString()} icon={ScanLine} />
+            <Stat
+              label="Warnings"
+              value={d.totals.warnings.toLocaleString()}
+              icon={AlertTriangle}
+              tone={d.totals.warnings ? "warn" : undefined}
+            />
+            <Stat
+              label="Open alerts"
+              value={d.totals.openAlerts}
+              icon={ShieldAlert}
+              tone={d.totals.openAlerts ? "warn" : undefined}
+            />
+            <Stat label="Claims" value={d.totals.claims.toLocaleString()} icon={Gift} />
+            <Stat label="Codes issued" value={d.totals.units.toLocaleString()} icon={QrCode} />
+            <Stat
+              label="Batches"
+              value={d.totals.batches}
+              icon={Boxes}
+              hint={`${d.totals.products} product${d.totals.products === 1 ? "" : "s"}`}
+            />
           </div>
 
-          {d.totals.units === 0 && (
-            <Empty>
-              No codes yet. <Link to={`${base}/products`} className="text-emerald-700 underline">Add a product</Link>, then{" "}
-              <Link to={`${base}/batches`} className="text-emerald-700 underline">create a batch</Link> to print codes.
-            </Empty>
-          )}
-
-          <div className="grid gap-6 lg:grid-cols-5">
-            <Card className="lg:col-span-3">
-              <h2 className="mb-3 text-sm font-medium text-slate-900">Hotspot map</h2>
-              <HotspotMap points={d.hotspots} />
-            </Card>
-            <Card className="lg:col-span-2">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-sm font-medium text-slate-900">Duplicate alerts</h2>
-                <Link to={`${base}/alerts`} className="text-xs text-emerald-700">
-                  View all
-                </Link>
+          {d.totals.scansAllTime > 0 && (
+            <>
+              <div className="grid gap-6 lg:grid-cols-5">
+                <Card className="lg:col-span-3">
+                  <CardTitle
+                    action={
+                      <span className="flex items-center gap-3 text-xs text-slate-500">
+                        <span className="flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-full bg-brand-700" /> Normal
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-full bg-amber-500" /> Some warnings
+                        </span>
+                        <span className="flex items-center gap-1">
+                          <span className="h-2 w-2 rounded-full bg-red-600" /> Hotspot
+                        </span>
+                      </span>
+                    }
+                  >
+                    Scan map
+                  </CardTitle>
+                  <HotspotMap points={d.hotspots} />
+                </Card>
+                <Card className="flex flex-col lg:col-span-2">
+                  <CardTitle
+                    action={
+                      <Link to={`${base}/alerts`} className="text-xs font-medium text-brand-700 hover:underline">
+                        View all
+                      </Link>
+                    }
+                  >
+                    Duplicate alerts
+                  </CardTitle>
+                  {alertData?.alerts.length ? (
+                    <ul className="-mx-2 space-y-1">
+                      {alertData.alerts.slice(0, 6).map((a) => {
+                        const Icon = alertIcon[a.type];
+                        return (
+                          <li key={a.id}>
+                            <Link to={`${base}/alerts`} className="flex gap-3 rounded-xl px-2 py-2 hover:bg-slate-50">
+                              <span
+                                className={cx(
+                                  "mt-0.5 grid h-7 w-7 flex-none place-items-center rounded-lg",
+                                  a.type === "multi_city" ? "bg-amber-50 text-amber-600" : "bg-red-50 text-red-600",
+                                )}
+                              >
+                                <Icon size={15} />
+                              </span>
+                              <div className="min-w-0">
+                                <div className="text-sm leading-snug text-slate-800">{a.message}</div>
+                                <div className="mt-0.5 text-xs text-slate-400">{timeAgo(a.updatedAt)}</div>
+                              </div>
+                            </Link>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
+                      <CheckCircle2 size={28} className="text-brand-600" />
+                      <p className="mt-2 text-sm font-medium text-slate-800">All clear</p>
+                      <p className="text-xs text-slate-500">No copied or forged codes spotted.</p>
+                    </div>
+                  )}
+                </Card>
               </div>
-              {alertData?.alerts.length ? (
-                <ul className="space-y-3">
-                  {alertData.alerts.slice(0, 6).map((a) => (
-                    <li key={a.id} className="flex gap-2 text-sm">
-                      <AlertTriangle size={16} className="mt-0.5 flex-none text-amber-600" />
-                      <div>
-                        <div className="text-slate-800">{a.message}</div>
-                        <div className="text-xs text-slate-500">{timeAgo(a.updatedAt)}</div>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-500">No open alerts.</p>
-              )}
-            </Card>
-          </div>
 
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Card>
-              <h2 className="mb-3 text-sm font-medium text-slate-900">Scans by city</h2>
-              {cityData.length ? (
-                <ResponsiveContainer width="100%" height={Math.max(200, cityData.length * 28)}>
-                  <BarChart data={cityData} layout="vertical" margin={{ left: 10, right: 10 }}>
-                    <CartesianGrid horizontal={false} stroke="#e2e8f0" />
-                    <XAxis type="number" allowDecimals={false} fontSize={12} />
-                    <YAxis type="category" dataKey="city" width={110} fontSize={12} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Bar dataKey="genuine" name="Normal" stackId="a" fill={GREEN} />
-                    <Bar dataKey="warnings" name="Warnings" stackId="a" fill={AMBER} />
-                  </BarChart>
-                </ResponsiveContainer>
-              ) : (
-                <p className="text-sm text-slate-500">No scans in this period.</p>
-              )}
-            </Card>
-            <Card>
-              <h2 className="mb-3 text-sm font-medium text-slate-900">Scans over time</h2>
-              {d.byDay.length ? (
-                <ResponsiveContainer width="100%" height={240}>
-                  <LineChart data={d.byDay} margin={{ left: -10, right: 10 }}>
-                    <CartesianGrid stroke="#e2e8f0" />
-                    <XAxis dataKey="date" fontSize={12} />
-                    <YAxis allowDecimals={false} fontSize={12} />
-                    <Tooltip />
-                    <Legend wrapperStyle={{ fontSize: 12 }} />
-                    <Line type="monotone" dataKey="scans" name="Scans" stroke={GREEN} strokeWidth={2} dot={false} />
-                    <Line type="monotone" dataKey="warnings" name="Warnings" stroke={AMBER} strokeWidth={2} dot={false} />
-                  </LineChart>
-                </ResponsiveContainer>
-              ) : (
-                <p className="text-sm text-slate-500">No scans in this period.</p>
-              )}
-            </Card>
-          </div>
+              <div className="grid gap-6 lg:grid-cols-2">
+                <Card>
+                  <CardTitle>Scans over time</CardTitle>
+                  <ResponsiveContainer width="100%" height={240}>
+                    <AreaChart data={series} margin={{ left: -20, right: 8, top: 4 }}>
+                      <defs>
+                        <linearGradient id="omScans" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor={GREEN} stopOpacity={0.25} />
+                          <stop offset="100%" stopColor={GREEN} stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid vertical={false} stroke="#eef2f6" />
+                      <XAxis
+                        dataKey="label"
+                        fontSize={11}
+                        tickLine={false}
+                        axisLine={false}
+                        minTickGap={24}
+                        tick={{ fill: "#64748b" }}
+                      />
+                      <YAxis allowDecimals={false} fontSize={11} tickLine={false} axisLine={false} tick={{ fill: "#64748b" }} />
+                      <Tooltip contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }} />
+                      <Area type="monotone" dataKey="scans" name="Scans" stroke={GREEN} strokeWidth={2} fill="url(#omScans)" />
+                      <Area
+                        type="monotone"
+                        dataKey="warnings"
+                        name="Warnings"
+                        stroke={AMBER}
+                        strokeWidth={2}
+                        fill="transparent"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </Card>
+                <Card>
+                  <CardTitle>Top cities</CardTitle>
+                  {cityData.length ? (
+                    <ResponsiveContainer width="100%" height={Math.max(220, cityData.length * 30)}>
+                      <BarChart data={cityData} layout="vertical" margin={{ left: 0, right: 12 }} barCategoryGap={6}>
+                        <CartesianGrid horizontal={false} stroke="#eef2f6" />
+                        <XAxis
+                          type="number"
+                          allowDecimals={false}
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={false}
+                          tick={{ fill: "#64748b" }}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="city"
+                          width={96}
+                          fontSize={12}
+                          tickLine={false}
+                          axisLine={false}
+                          interval={0}
+                          tick={{ fill: "#334155" }}
+                        />
+                        <Tooltip
+                          cursor={{ fill: "#f8fafc" }}
+                          contentStyle={{ borderRadius: 12, border: "1px solid #e2e8f0", fontSize: 12 }}
+                        />
+                        <Bar dataKey="normal" name="Normal" stackId="a" fill={GREEN} radius={[4, 0, 0, 4]} />
+                        <Bar dataKey="warnings" name="Warnings" stackId="a" fill={AMBER} radius={[0, 4, 4, 0]} />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  ) : (
+                    <div className="flex h-56 flex-col items-center justify-center text-center">
+                      <Package size={24} className="text-slate-300" />
+                      <p className="mt-2 text-sm text-slate-500">No scans in this period yet.</p>
+                    </div>
+                  )}
+                </Card>
+              </div>
+            </>
+          )}
         </div>
       )}
     </>

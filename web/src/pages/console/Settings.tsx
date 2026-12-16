@@ -48,7 +48,7 @@ export default function Settings() {
             <Field label="Alert when one code is scanned in this many cities" hint="2 catches copies fastest; raise it if packs travel with buyers">
               <Input type="number" min={2} max={20} value={form.cityAlertThreshold} disabled={!canEdit} onChange={(e) => setForm({ ...form, cityAlertThreshold: Number(e.target.value) })} className="w-28" />
             </Field>
-            {msg && (msg.ok ? <p className="text-sm text-emerald-700">{msg.text}</p> : <ErrorNote message={msg.text} />)}
+            {msg && (msg.ok ? <p className="text-sm text-brand-700">{msg.text}</p> : <ErrorNote message={msg.text} />)}
             {canEdit && (
               <Button type="submit" disabled={busy}>
                 {busy ? "Saving…" : "Save settings"}
