@@ -9,6 +9,8 @@ export type Api = {
   get<T>(path: string): Promise<T>;
   send<T>(method: "POST" | "PUT" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T>;
   download(path: string, filename: string): Promise<void>;
+  /** Fetches a private file (like a receipt photo) and returns an object URL for it. */
+  blobUrl(path: string): Promise<string>;
 };
 
 /** Authenticated API client that attaches the Clerk session token. */
@@ -47,6 +49,14 @@ export function useApi(): Api {
         a.download = filename;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+      [authedFetch],
+    ),
+    blobUrl: useCallback(
+      async (path: string) => {
+        const res = await authedFetch(path);
+        if (!res.ok) await handle(res);
+        return URL.createObjectURL(await res.blob());
       },
       [authedFetch],
     ),

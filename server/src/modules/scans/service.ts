@@ -202,7 +202,7 @@ export function normalizePhone(raw: string): string {
   return cleaned.startsWith("+") ? cleaned : `+${cleaned}`;
 }
 
-async function loadGenuineUnit(code: string) {
+export async function loadGenuineUnit(code: string) {
   const verified = await verifyCode(code);
   if (!verified.ok) throw badRequest("This code is not genuine");
   const unit = await Unit.findOne({ serial: verified.parsed.serial, brandId: verified.brandId }).lean();
