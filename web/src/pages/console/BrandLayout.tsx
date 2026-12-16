@@ -1,7 +1,7 @@
 import { NETWORK_ERROR } from "@/lib/http";
 import { NavLink, Outlet, useOutletContext, useParams, Link, useLocation } from "react-router";
 import { UserButton } from "@clerk/react";
-import { Bell, Boxes, Camera, ChevronsUpDown, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
+import { Bell, Boxes, Camera, ChevronsUpDown, LayoutDashboard, Package, Settings as SettingsIcon, Sparkles, Users } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { Button, Skeleton, cx } from "@/components/ui";
 import { useApi } from "@/lib/api";
@@ -19,6 +19,7 @@ export const useBrand = () => useOutletContext<BrandContext>();
 
 const nav = [
   { to: "", label: "Dashboard", icon: LayoutDashboard, end: true },
+  { to: "insights", label: "Ask OriginMark", icon: Sparkles },
   { to: "products", label: "Products", icon: Package },
   { to: "batches", label: "Batches & codes", icon: Boxes },
   { to: "alerts", label: "Alerts", icon: Bell, badge: true },

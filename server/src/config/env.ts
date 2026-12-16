@@ -46,6 +46,11 @@ const schema = z.object({
   RESEND_API_KEY: z.string().optional(),
   /** Sender, e.g. "OriginMark <invites@yourdomain.com>" on a domain verified in Resend. */
   EMAIL_FROM: z.string().optional(),
+
+  /** Anthropic API key for the brand insights assistant. Leave empty to turn the assistant off. */
+  ANTHROPIC_API_KEY: z.string().optional(),
+  /** Claude model the insights assistant uses. */
+  INSIGHTS_MODEL: z.string().min(1).default("claude-opus-5-5"),
 });
 
 export type Env = z.infer<typeof schema>;

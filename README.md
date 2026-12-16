@@ -96,6 +96,36 @@ codes already printed keep verifying, so nothing needs reprinting. If an old key
 leaks, "Revoke" makes every code it signed show "Not a genuine code" (you type the
 key id to confirm, and it can't be undone).
 
+### Ask OriginMark (AI insights assistant)
+
+A chat page in the console ("Ask OriginMark") where brand teams ask questions in
+plain words, such as "Where are fakes rising this month?" or "Which batches are
+being copied the most?". Claude answers by calling a small set of read-only
+queries over that brand's own scans, alerts, claims, regions, batches and
+products, then explains the numbers and suggests a next step.
+
+![Insights assistant](docs/qa/insights-assistant.jpg)
+
+- **Setup.** Add `ANTHROPIC_API_KEY` to `server/.env` (create one at
+  [platform.claude.com](https://platform.claude.com) under API keys; usage is billed
+  to that account). Without a key the page explains that the assistant is off, and
+  the rest of the console works as before. `INSIGHTS_MODEL` picks the Claude model
+  (default `claude-opus-5-5`).
+- **Tenant safety.** The brand comes from the signed-in member's workspace, never
+  from the model. No tool takes a brand, user or record id; every query starts with
+  that brand's id; tool input from the model is validated with zod, so it can only
+  narrow a query. Tests check that another brand's cities and alerts never reach
+  the model.
+- **Privacy.** Tools return counts, names, cities and dates only: no phone
+  numbers, device or IP hashes, or keys.
+- **Read only.** The assistant can't acknowledge alerts, recall batches or change
+  anything; it points to the right page instead.
+- **Cost controls.** At most 8 model calls per question, 20 questions per user per
+  minute, and the stable prompt is cached between turns. Each answer lists which
+  lookups it used.
+- Code: `server/src/modules/insights/` (tools, the tool-use loop, routes) and
+  `web/src/pages/console/Insights.tsx`.
+
 ## Project layout
 
 ```
@@ -202,7 +232,7 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
   them anywhere they're still used, and consider purging them from history.
 - **CORS** allows only the origins in `CORS_ORIGINS`; production refuses `*`.
 - **Rate limits**: 30 requests/min per IP on public scan endpoints, 300/min per
-  signed-in user elsewhere. Set `TRUST_PROXY=1` behind a CDN so limits use the
+  signed-in user elsewhere, and 20 questions/min per user to the insights assistant. Set `TRUST_PROXY=1` behind a CDN so limits use the
   real client IP.
 - **Input handling**: every request body and query is parsed with zod into plain
   values before it reaches MongoDB, so operator injection (`{"$gt": ""}`) and
@@ -230,6 +260,14 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 
 ## Not in v1 (planned)
 
-- Blockchain anchoring and AI fraud scoring (deliberately left out for now)
+- Blockchain anchoring (deliberately left out for now)
+- **Trained fraud model.** Learn normal scan patterns per brand and flag unusual
+  ones. Needs real scan history from pilots first; until then fraud scoring is
+  rule-based and built so a model can plug in later.
+- **Fake packaging check.** A buyer photographs the pack and an image model spots
+  print, colour or font differences. Needs a few hundred real and fake photos per
+  brand to train.
+- **AI seller report triage.** Group shopper reports and receipts by suspicious
+  seller, once seller reports exist.
 - SMS/WhatsApp follow-ups to consented customers
 - Redeeming loyalty points (today brands see balances and export them)

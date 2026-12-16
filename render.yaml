@@ -43,3 +43,6 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      # Insights assistant (AI chat). Leave unset to keep it off.
+      - key: ANTHROPIC_API_KEY
+        sync: false
