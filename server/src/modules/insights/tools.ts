@@ -371,12 +371,12 @@ export const insightTools = [
 
 export type InsightTool = (typeof insightTools)[number];
 
-/** JSON Schema for each tool, generated from its zod schema so the two never drift. */
+/** Tool specs (JSON Schema parameters) for the model, generated from its zod schema so the two never drift. */
 export function toolDefinitions() {
   return insightTools.map((t) => {
     const schema = z.toJSONSchema(t.schema, { io: "input" }) as Record<string, unknown>;
     delete schema.$schema;
-    return { name: t.name, description: t.description, input_schema: schema as { type: "object"; [k: string]: unknown } };
+    return { name: t.name, description: t.description, parameters: schema };
   });
 }
 

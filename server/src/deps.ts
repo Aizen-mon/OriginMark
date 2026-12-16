@@ -12,6 +12,6 @@ export interface AppDeps {
   /** Sends one-time codes to verify shoppers' phones; null when verification is off. */
   otp: OtpSender | null;
   mailer: Mailer;
-  /** Claude client for the insights assistant; null when ANTHROPIC_API_KEY is not set. */
+  /** Model client for the insights assistant; null when AI_PROVIDER=off. */
   ai: AiClient | null;
 }

@@ -133,6 +133,7 @@ export default function Insights() {
     );
   }
   if (status.data && !status.data.enabled) {
+    // Shown when the server has AI_PROVIDER=off, Ollama isn't running, or the model isn't pulled.
     return (
       <>
         {header}
@@ -141,8 +142,9 @@ export default function Insights() {
             <KeyRound size={18} />
           </span>
           <div className="text-sm text-slate-600">
-            <div className="font-medium text-slate-900">The assistant isn't switched on yet</div>
+            <div className="font-medium text-slate-900">The assistant isn't ready yet</div>
             <p className="mt-1">{status.data.message}</p>
+            <p className="mt-2 text-xs text-slate-500">It runs a free, open-source model on your own server with Ollama. Setup steps are in the README.</p>
           </div>
         </Card>
       </>
@@ -207,7 +209,10 @@ export default function Insights() {
               <ArrowUp size={18} />
             </Button>
           </div>
-          <p className="mt-2 text-xs text-slate-400">AI answers can be wrong. Check important numbers on the Dashboard and Alerts pages.</p>
+          <p className="mt-2 text-xs text-slate-400">
+            Answers come from {status.data?.enabled ? status.data.model : "an open-source model"} running on your own server. AI can be wrong, so check
+            important numbers on the Dashboard and Alerts pages.
+          </p>
         </form>
       </Card>
     </>

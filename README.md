@@ -100,31 +100,59 @@ key id to confirm, and it can't be undone).
 
 A chat page in the console ("Ask OriginMark") where brand teams ask questions in
 plain words, such as "Where are fakes rising this month?" or "Which batches are
-being copied the most?". Claude answers by calling a small set of read-only
+being copied the most?". An AI model answers by calling a small set of read-only
 queries over that brand's own scans, alerts, claims, regions, batches and
 products, then explains the numbers and suggests a next step.
 
 ![Insights assistant](docs/qa/insights-assistant.jpg)
 
-- **Setup.** Add `ANTHROPIC_API_KEY` to `server/.env` (create one at
-  [platform.claude.com](https://platform.claude.com) under API keys; usage is billed
-  to that account). Without a key the page explains that the assistant is off, and
-  the rest of the console works as before. `INSIGHTS_MODEL` picks the Claude model
-  (default `claude-opus-5-5`).
+**It's free.** The assistant runs an open-source model on your own machine or
+server with [Ollama](https://ollama.com). No paid API or key is needed.
+
+**Setup (5 minutes):**
+
+1. Install Ollama from [ollama.com/download](https://ollama.com/download) (Windows,
+   macOS, Linux). It starts in the background and listens on `http://localhost:11434`.
+2. Download a model that supports tool calling: `ollama pull qwen3:8b`
+3. In `server/.env` keep the defaults: `AI_PROVIDER=ollama`,
+   `AI_BASE_URL=http://localhost:11434`, `AI_MODEL=qwen3:8b`. Restart the API. The
+   log says `Insights assistant: qwen3:8b via Ollama. Ready.`
+
+**Hardware.** Pick the model to fit the machine that runs Ollama:
+
+| Model | Download | Free RAM needed | Notes |
+|---|---|---|---|
+| `qwen3:8b` (default) | ~5 GB | ~8 GB | Good answers. A few seconds per answer with a GPU, roughly 20 to 60 seconds on a laptop CPU. |
+| `qwen3:4b` | ~2.5 GB | ~4 GB | For smaller machines; answers are less careful. |
+| `qwen3:14b` | ~9 GB | ~16 GB | Better answers if you have a GPU with 12 GB+ or lots of RAM. |
+
+Any Ollama model with tool calling works; change `AI_MODEL` and pull it.
+
+**Hosting.** The model must run somewhere the API can reach. Render's and most
+small cloud plans don't have the memory for it, so either run Ollama on your own
+PC or a spare machine and point `AI_BASE_URL` at it (over a private network or a
+tunnel such as Tailscale), or rent a server with 8 GB+ RAM. Set `AI_PROVIDER=off`
+to hide the assistant. If the model isn't reachable or isn't pulled, the page says
+exactly that and the rest of the console works as normal.
+
+**Other providers.** `AI_PROVIDER=openai` talks to any OpenAI-compatible server with
+tool calling (LM Studio, llama.cpp server, vLLM), with `AI_API_KEY` if it needs
+one. Adding another provider means implementing the small `AiClient` interface in
+`server/src/lib/ai.ts`.
+
 - **Tenant safety.** The brand comes from the signed-in member's workspace, never
   from the model. No tool takes a brand, user or record id; every query starts with
   that brand's id; tool input from the model is validated with zod, so it can only
   narrow a query. Tests check that another brand's cities and alerts never reach
   the model.
 - **Privacy.** Tools return counts, names, cities and dates only: no phone
-  numbers, device or IP hashes, or keys.
+  numbers, device or IP hashes, or keys. With Ollama, no data leaves your servers.
 - **Read only.** The assistant can't acknowledge alerts, recall batches or change
   anything; it points to the right page instead.
-- **Cost controls.** At most 8 model calls per question, 20 questions per user per
-  minute, and the stable prompt is cached between turns. Each answer lists which
-  lookups it used.
-- Code: `server/src/modules/insights/` (tools, the tool-use loop, routes) and
-  `web/src/pages/console/Insights.tsx`.
+- **Limits.** At most 6 model calls per question and 20 questions per user per
+  minute. Each answer lists which lookups it used.
+- Code: `server/src/modules/insights/` (tools, the tool-use loop, routes),
+  `server/src/lib/ai.ts` (model client) and `web/src/pages/console/Insights.tsx`.
 
 ## Project layout
 

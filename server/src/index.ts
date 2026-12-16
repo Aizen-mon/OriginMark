@@ -21,11 +21,11 @@ async function main() {
     ai,
   });
   console.log(`Phone verification: ${env.SMS_PROVIDER}. Invite email: ${env.EMAIL_PROVIDER}.`);
-  console.log(
-    ai
-      ? `Insights assistant: on (${ai.model}).`
-      : "Insights assistant: off. Set ANTHROPIC_API_KEY in server/.env to turn it on (get a key at https://platform.claude.com).",
-  );
+  if (!ai) console.log("Insights assistant: off (AI_PROVIDER=off).");
+  else {
+    // Don't block startup on the model server; just say whether it's ready.
+    void ai.health().then((h) => console.log(`Insights assistant: ${ai.label}. ${h.ok ? "Ready." : `Not ready: ${h.message}`}`));
+  }
   app.listen(env.PORT, () => {
     console.log(`${env.APP_NAME} API listening on :${env.PORT}`);
   });

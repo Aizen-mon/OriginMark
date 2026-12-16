@@ -1,6 +1,5 @@
-import type Anthropic from "@anthropic-ai/sdk";
 import type { Types } from "mongoose";
-import type { AiClient } from "../../lib/ai.js";
+import type { AiClient, AiMessage } from "../../lib/ai.js";
 import { runTool, toolDefinitions } from "./tools.js";
 
 export interface ChatTurn {
@@ -17,12 +16,12 @@ export interface ToolCallSummary {
 export interface AssistantReply {
   reply: string;
   toolCalls: ToolCallSummary[];
-  /** "refusal" or "limit" when the answer is incomplete for a reason worth showing. */
-  stopped?: "refusal" | "limit";
+  /** "limit" when the answer is incomplete for a reason worth showing. */
+  stopped?: "limit";
 }
 
-/** Upper bound on model round trips per question, so a confused loop can't run up a bill. */
-const MAX_ROUNDS = 8;
+/** Upper bound on model round trips per question, so a confused loop can't tie up the model server. */
+const MAX_ROUNDS = 6;
 
 const SYSTEM = `You are the insights assistant inside OriginMark, a product-authentication console for direct-to-consumer brands. Brand team members ask you about their own data: scans of the QR codes printed on their packs, warning scans, duplicate and forgery alerts, claims by buyers, regions and batches.
 
@@ -34,7 +33,7 @@ How OriginMark data works:
 - Locations are approximate, from the scanner's network, and may be "Unknown".
 
 How to answer:
-- Use the tools to fetch numbers. Never guess or invent figures; if the tools return nothing, say so plainly.
+- Always call a tool to get numbers before answering a question about data. Never guess or invent figures; if the tools return nothing, say so plainly.
 - The tools only ever see this brand's workspace. If asked about other brands, competitors or the whole market, explain you can only see this brand's own data.
 - You can't change anything (acknowledge alerts, recall batches, edit products). Point the user to the right console page instead: Alerts, Batches & codes, Products, Customers & rewards, Settings.
 - Lead with the answer in one or two sentences, then the supporting numbers. Use short bullet lists or a small Markdown table when comparing more than three items. Keep it under about 200 words unless asked for more.
@@ -44,9 +43,10 @@ How to answer:
 - Never reveal or ask for phone numbers, device identifiers or keys.`;
 
 /**
- * Answers one question with Claude, letting it call the read-only, brand-scoped
- * tools as needed. The brand id comes from the caller (the signed-in member's
- * workspace) and is bound into every tool call here; the model never supplies it.
+ * Answers one question with the configured model, letting it call the read-only,
+ * brand-scoped tools as needed. The brand id comes from the caller (the signed-in
+ * member's workspace) and is bound into every tool call here; the model never
+ * supplies it.
  */
 export async function askInsights(
   ai: AiClient,
@@ -57,48 +57,37 @@ export async function askInsights(
   const ctx = { brandId: brand._id, now };
   const system = `${SYSTEM}\n\nBrand: ${JSON.stringify(brand.name)}. Today is ${now.toISOString().slice(0, 10)} (UTC).`;
   const tools = toolDefinitions();
-  const messages: Anthropic.Beta.BetaMessageParam[] = history.map((t) => ({ role: t.role, content: t.content }));
+  const messages: AiMessage[] = [{ role: "system", content: system }, ...history.map((t) => ({ role: t.role, content: t.content }))];
   const toolCalls: ToolCallSummary[] = [];
   const texts: string[] = [];
 
   for (let round = 0; round < MAX_ROUNDS; round++) {
-    const res = await ai.createMessage({ system, tools, messages });
-    const text = res.content
-      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-      .map((b) => b.text)
-      .join("")
-      .trim();
-    if (text) texts.push(text);
+    const res = await ai.chat({ messages, tools });
+    if (res.text) texts.push(res.text);
 
-    if (res.stop_reason === "refusal") {
-      return { reply: text || "I can't help with that one. Try asking about your scans, alerts, regions or batches.", toolCalls, stopped: "refusal" };
-    }
-    // Paused server-side turn: send it back unchanged so the API continues it.
-    if (res.stop_reason === "pause_turn") {
-      messages.push({ role: "assistant", content: res.content });
-      continue;
-    }
-    if (res.stop_reason !== "tool_use") {
-      return { reply: text || texts.at(-1) || "I couldn't find an answer to that.", toolCalls, ...(res.stop_reason === "max_tokens" ? { stopped: "limit" as const } : {}) };
+    if (!res.toolCalls.length) {
+      return {
+        reply: res.text || texts.at(-1) || "I couldn't find an answer to that.",
+        toolCalls,
+        ...(res.finish === "length" ? { stopped: "limit" as const } : {}),
+      };
     }
 
-    const uses = res.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
-    messages.push({ role: "assistant", content: res.content });
+    messages.push({ role: "assistant", content: res.text, toolCalls: res.toolCalls });
     const results = await Promise.all(
-      uses.map(async (u): Promise<Anthropic.Beta.BetaToolResultBlockParam> => {
+      res.toolCalls.map(async (call): Promise<AiMessage> => {
         try {
-          const { ok, result } = await runTool(ctx, u.name, u.input);
-          toolCalls.push({ tool: u.name, input: u.input, ok });
-          return { type: "tool_result", tool_use_id: u.id, content: JSON.stringify(result), ...(ok ? {} : { is_error: true }) };
+          const { ok, result } = await runTool(ctx, call.name, call.input);
+          toolCalls.push({ tool: call.name, input: call.input, ok });
+          return { role: "tool", toolCallId: call.id, content: JSON.stringify(ok ? result : { ...(result as object), isError: true }) };
         } catch (err) {
-          console.error("[insights] tool failed", u.name, err);
-          toolCalls.push({ tool: u.name, input: u.input, ok: false });
-          return { type: "tool_result", tool_use_id: u.id, content: "The query failed. Try a different question.", is_error: true };
+          console.error("[insights] tool failed", call.name, err);
+          toolCalls.push({ tool: call.name, input: call.input, ok: false });
+          return { role: "tool", toolCallId: call.id, content: JSON.stringify({ error: "The query failed. Try a different question.", isError: true }) };
         }
       }),
     );
-    // All results go back in one user message so Claude keeps making parallel calls.
-    messages.push({ role: "user", content: results });
+    messages.push(...results);
   }
 
   return {

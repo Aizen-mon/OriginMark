@@ -121,10 +121,10 @@ export interface ScanResult {
   canClaim?: boolean;
 }
 
-export type InsightsStatus = { enabled: true; model: string } | { enabled: false; message: string };
+export type InsightsStatus = { enabled: true; model: string } | { enabled: false; model?: string; message: string };
 
 export interface InsightsReply {
   reply: string;
   toolCalls: { tool: string; input: unknown; ok: boolean }[];
-  stopped?: "refusal" | "limit";
+  stopped?: "limit";
 }

@@ -47,10 +47,21 @@ const schema = z.object({
   /** Sender, e.g. "OriginMark <invites@yourdomain.com>" on a domain verified in Resend. */
   EMAIL_FROM: z.string().optional(),
 
-  /** Anthropic API key for the brand insights assistant. Leave empty to turn the assistant off. */
-  ANTHROPIC_API_KEY: z.string().optional(),
-  /** Claude model the insights assistant uses. */
-  INSIGHTS_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  /**
+   * Model behind the brand insights assistant. Free and local by default.
+   *   ollama   an open-source model in Ollama on this machine or your network (default)
+   *   openai   any other OpenAI-compatible server with tool calling (LM Studio, llama.cpp, vLLM)
+   *   off      hide the assistant
+   */
+  AI_PROVIDER: z.enum(["ollama", "openai", "off"]).default("ollama"),
+  /** Where the model server listens. Ollama's default is http://localhost:11434. */
+  AI_BASE_URL: z.url().default("http://localhost:11434"),
+  /** A model that supports tool calling, e.g. qwen3:8b (needs ~8 GB RAM) or qwen3:4b (~4 GB). */
+  AI_MODEL: z.string().min(1).default("qwen3:8b"),
+  /** Only for servers that require a key. Not needed for Ollama. */
+  AI_API_KEY: z.string().optional(),
+  /** How long one model call may take. Local models on a CPU can be slow. */
+  AI_TIMEOUT_MS: z.coerce.number().int().min(5_000).max(600_000).default(120_000),
 });
 
 export type Env = z.infer<typeof schema>;

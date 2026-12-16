@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Types } from "mongoose";
-import type { AiClient, AiMessage, AiRequest } from "../src/lib/ai.js";
+import { openAiCompatibleClient, stripThinking, type AiClient, type AiHealth, type AiMessage, type AiReply } from "../src/lib/ai.js";
 import { Alert, Batch, Product, ScanEvent } from "../src/db/models.js";
 import { runTool, toolDefinitions } from "../src/modules/insights/tools.js";
 import { ALICE, BOB, closeTestDb, connectTestDb, makeApp, resetDb } from "./helpers.js";
@@ -8,26 +8,25 @@ import { ALICE, BOB, closeTestDb, connectTestDb, makeApp, resetDb } from "./help
 const as = (user: string) => ({ "x-test-user": user });
 const DAY = 24 * 60 * 60 * 1000;
 
-type Block = AiMessage["content"][number];
-
-/** A scripted stand-in for Claude: returns the queued replies in order and records every request. */
-function scriptedAi(replies: { stop_reason: AiMessage["stop_reason"]; content: unknown[] }[]) {
-  const requests: AiRequest[] = [];
+/** A scripted stand-in for the model: returns the queued replies in order and records every request. */
+function scriptedAi(replies: AiReply[], health: AiHealth = { ok: true }) {
+  const requests: AiMessage[][] = [];
   const client: AiClient = {
-    model: "test-model",
-    async createMessage(req) {
+    label: "test-model",
+    async chat(req) {
       // Copy, since the assistant keeps appending to the same array.
-      requests.push(structuredClone(req));
+      requests.push(structuredClone(req.messages));
       const next = replies.shift();
       if (!next) throw new Error("no scripted reply left");
-      return { id: "msg", type: "message", role: "assistant", model: "test-model", stop_reason: next.stop_reason, content: next.content as Block[] } as AiMessage;
+      return next;
     },
+    health: async () => health,
   };
   return { client, requests };
 }
 
-const toolUse = (id: string, name: string, input: unknown) => ({ type: "tool_use", id, name, input });
-const text = (t: string) => ({ type: "text", text: t, citations: null });
+const calls = (...c: [string, string, unknown][]): AiReply => ({ text: "", finish: "tool_calls", toolCalls: c.map(([id, name, input]) => ({ id, name, input })) });
+const answer = (text: string): AiReply => ({ text, toolCalls: [], finish: "stop" });
 
 async function makeBrand(api: ReturnType<typeof makeApp>, user: string, name: string) {
   const brand = (await api.post("/api/brands").set(as(user)).send({ name }).expect(201)).body.brand;
@@ -52,19 +51,39 @@ afterAll(() => closeTestDb());
 beforeEach(() => resetDb());
 
 describe("insights assistant: setup", () => {
-  it("explains that the API key is missing instead of failing", async () => {
+  it("explains when the assistant is off", async () => {
     const api = makeApp();
     const b = await makeBrand(api, ALICE, "Acme");
     const status = await api.get(`/api/brands/${b.brandId}/insights/status`).set(as(ALICE)).expect(200);
-    expect(status.body.enabled).toBe(false);
-    expect(status.body.message).toMatch(/ANTHROPIC_API_KEY/);
+    expect(status.body).toMatchObject({ enabled: false, message: expect.stringMatching(/AI_PROVIDER=off/) });
     const res = await api
       .post(`/api/brands/${b.brandId}/insights/chat`)
       .set(as(ALICE))
       .send({ messages: [{ role: "user", content: "hi" }] })
       .expect(503);
-    expect(res.body.error.code).toBe("ai_not_configured");
-    expect(res.body.error.message).toMatch(/ANTHROPIC_API_KEY/);
+    expect(res.body.error.code).toBe("ai_off");
+  });
+
+  it("reports when the model server isn't ready", async () => {
+    const { client } = scriptedAi([], { ok: false, message: 'The model "qwen3:8b" isn\'t installed yet.' });
+    const api = makeApp(undefined, { ai: client });
+    const b = await makeBrand(api, ALICE, "Acme");
+    const status = await api.get(`/api/brands/${b.brandId}/insights/status`).set(as(ALICE)).expect(200);
+    expect(status.body).toMatchObject({ enabled: false, model: "test-model", message: expect.stringMatching(/isn't installed/) });
+  });
+
+  it("turns model server failures into a readable 503", async () => {
+    const client: AiClient = {
+      label: "x",
+      chat: async () => {
+        throw new (await import("../src/lib/ai.js")).AiUnavailableError("Can't reach Ollama at http://localhost:11434.");
+      },
+      health: async () => ({ ok: true }),
+    };
+    const api = makeApp(undefined, { ai: client });
+    const b = await makeBrand(api, ALICE, "Acme");
+    const res = await api.post(`/api/brands/${b.brandId}/insights/chat`).set(as(ALICE)).send({ messages: [{ role: "user", content: "hi" }] }).expect(503);
+    expect(res.body.error).toEqual({ code: "ai_unavailable", message: "Can't reach Ollama at http://localhost:11434." });
   });
 
   it("is only open to members of the workspace", async () => {
@@ -90,16 +109,9 @@ describe("insights assistant: setup", () => {
 describe("insights assistant: conversation", () => {
   it("runs tool calls against the signed-in brand only and returns the final answer", async () => {
     const { client, requests } = scriptedAi([
-      {
-        stop_reason: "tool_use",
-        content: [
-          text("Let me check."),
-          // The model tries to point the query at another workspace; the extra key is ignored.
-          toolUse("t1", "scans_by_location", { days: 30, brandId: "000000000000000000000000" }),
-          toolUse("t2", "list_alerts", { status: "open" }),
-        ],
-      },
-      { stop_reason: "end_turn", content: [text("Fakes are concentrated in Pune.")] },
+      // The model tries to point the query at another workspace; the extra key is ignored.
+      calls(["t1", "scans_by_location", { days: 30, brandId: "000000000000000000000000" }], ["t2", "list_alerts", { status: "open" }]),
+      answer("Fakes are concentrated in Pune."),
     ]);
     const api = makeApp(undefined, { ai: client });
     const acme = await makeBrand(api, ALICE, "Acme");
@@ -119,15 +131,11 @@ describe("insights assistant: conversation", () => {
     expect(res.body.reply).toBe("Fakes are concentrated in Pune.");
     expect(res.body.toolCalls.map((t: { tool: string }) => t.tool).sort()).toEqual(["list_alerts", "scans_by_location"]);
 
-    // Second request carries the tool results back, in one user message.
     expect(requests).toHaveLength(2);
     const second = requests[1]!;
-    expect(second.system).toContain('"Acme"');
-    expect(second.tools!.map((t) => (t as { name: string }).name)).toContain("warning_changes_by_location");
-    const last = second.messages.at(-1)!;
-    expect(last.role).toBe("user");
-    const results = last.content as { type: string; content: string; tool_use_id: string }[];
-    expect(results.map((r) => r.tool_use_id)).toEqual(["t1", "t2"]);
+    expect(second[0]).toMatchObject({ role: "system", content: expect.stringContaining('"Acme"') });
+    const results = second.filter((m): m is Extract<AiMessage, { role: "tool" }> => m.role === "tool");
+    expect(results.map((r) => r.toolCallId)).toEqual(["t1", "t2"]);
     const dump = results.map((r) => r.content).join(" ");
     expect(dump).toContain("Pune");
     expect(dump).toContain("Acme alert");
@@ -137,20 +145,20 @@ describe("insights assistant: conversation", () => {
 
   it("returns tool errors to the model instead of failing the request", async () => {
     const { client, requests } = scriptedAi([
-      { stop_reason: "tool_use", content: [toolUse("t1", "drop_database", {}), toolUse("t2", "scans_by_location", { days: 9999 })] },
-      { stop_reason: "end_turn", content: [text("Sorry, I couldn't look that up.")] },
+      calls(["t1", "drop_database", {}], ["t2", "scans_by_location", { days: 9999 }], ["t3", "get_overview", "{not json"]),
+      answer("Sorry, I couldn't look that up."),
     ]);
     const api = makeApp(undefined, { ai: client });
     const b = await makeBrand(api, ALICE, "Acme");
     const res = await api.post(`/api/brands/${b.brandId}/insights/chat`).set(as(ALICE)).send({ messages: [{ role: "user", content: "x" }] }).expect(200);
     expect(res.body.toolCalls.every((t: { ok: boolean }) => !t.ok)).toBe(true);
-    const results = requests[1]!.messages.at(-1)!.content as { is_error?: boolean; content: string }[];
-    expect(results.every((r) => r.is_error)).toBe(true);
-    expect(results[0]!.content).toMatch(/Unknown tool/);
+    const results = requests[1]!.filter((m) => m.role === "tool").map((m) => JSON.parse(m.content));
+    expect(results.every((r) => r.isError)).toBe(true);
+    expect(results[0].error).toMatch(/Unknown tool/);
   });
 
-  it("passes earlier turns through and reports refusals", async () => {
-    const { client, requests } = scriptedAi([{ stop_reason: "refusal", content: [] }]);
+  it("passes earlier turns through", async () => {
+    const { client, requests } = scriptedAi([answer("Second answer")]);
     const api = makeApp(undefined, { ai: client });
     const b = await makeBrand(api, ALICE, "Acme");
     const res = await api
@@ -164,24 +172,22 @@ describe("insights assistant: conversation", () => {
         ],
       })
       .expect(200);
-    expect(res.body.stopped).toBe("refusal");
-    expect(res.body.reply).toMatch(/can't help/);
-    expect(requests[0]!.messages.map((m) => m.content)).toEqual(["First question", "First answer", "Second question"]);
+    expect(res.body.reply).toBe("Second answer");
+    expect(requests[0]!.slice(1).map((m) => m.content)).toEqual(["First question", "First answer", "Second question"]);
   });
 
   it("stops after a bounded number of rounds", async () => {
-    const loop = Array.from({ length: 20 }, (_, i) => ({ stop_reason: "tool_use" as const, content: [toolUse(`t${i}`, "get_overview", {})] }));
+    const loop = Array.from({ length: 20 }, (_, i) => calls([`t${i}`, "get_overview", {}]));
     const { client, requests } = scriptedAi(loop);
     const api = makeApp(undefined, { ai: client });
     const b = await makeBrand(api, ALICE, "Acme");
     const res = await api.post(`/api/brands/${b.brandId}/insights/chat`).set(as(ALICE)).send({ messages: [{ role: "user", content: "x" }] }).expect(200);
     expect(res.body.stopped).toBe("limit");
-    expect(requests.length).toBe(8);
+    expect(requests.length).toBe(6);
   });
 
   it("rate limits questions per user", async () => {
-    const replies = Array.from({ length: 5 }, () => ({ stop_reason: "end_turn" as const, content: [text("ok")] }));
-    const { client } = scriptedAi(replies);
+    const { client } = scriptedAi(Array.from({ length: 5 }, () => answer("ok")));
     const api = makeApp({ publicPerMinute: 1000, apiPerMinute: 1000, insightsPerMinute: 2 }, { ai: client });
     const b = await makeBrand(api, ALICE, "Acme");
     const ask = () => api.post(`/api/brands/${b.brandId}/insights/chat`).set(as(ALICE)).send({ messages: [{ role: "user", content: "x" }] });
@@ -191,11 +197,79 @@ describe("insights assistant: conversation", () => {
   });
 });
 
+describe("OpenAI-compatible client (Ollama)", () => {
+  function fakeServer(handler: (url: string, body: any) => { status?: number; json?: unknown; text?: string }) {
+    const seen: { url: string; body: any; headers: Record<string, string> }[] = [];
+    const fetchImpl = (async (url: string, init: RequestInit) => {
+      const body = init.body ? JSON.parse(init.body as string) : undefined;
+      seen.push({ url, body, headers: init.headers as Record<string, string> });
+      const r = handler(url, body);
+      return new Response(r.text ?? JSON.stringify(r.json ?? {}), { status: r.status ?? 200 });
+    }) as typeof fetch;
+    return { fetchImpl, seen };
+  }
+  const opts = { baseUrl: "http://ollama:11434/", model: "qwen3:8b", timeoutMs: 5000, isOllama: true };
+
+  it("sends tools and messages in the OpenAI format and parses tool calls", async () => {
+    const { fetchImpl, seen } = fakeServer(() => ({
+      json: {
+        choices: [
+          {
+            finish_reason: "tool_calls",
+            message: { content: "<think>hmm</think>", tool_calls: [{ id: "c1", type: "function", function: { name: "get_overview", arguments: '{"days":7}' } }] },
+          },
+        ],
+      },
+    }));
+    const ai = openAiCompatibleClient({ ...opts, fetchImpl });
+    const reply = await ai.chat({
+      messages: [
+        { role: "system", content: "sys" },
+        { role: "user", content: "q" },
+        { role: "assistant", content: "", toolCalls: [{ id: "c0", name: "list_alerts", input: { limit: 5 } }] },
+        { role: "tool", toolCallId: "c0", content: "{}" },
+      ],
+      tools: toolDefinitions(),
+    });
+    expect(reply).toEqual({ text: "", finish: "tool_calls", toolCalls: [{ id: "c1", name: "get_overview", input: { days: 7 } }] });
+    const req = seen[0]!;
+    expect(req.url).toBe("http://ollama:11434/v1/chat/completions");
+    expect(req.headers.Authorization).toBeUndefined();
+    expect(req.body.model).toBe("qwen3:8b");
+    expect(req.body.tools[0]).toMatchObject({ type: "function", function: { name: "get_overview", parameters: { type: "object" } } });
+    expect(req.body.messages[2].tool_calls[0]).toEqual({ id: "c0", type: "function", function: { name: "list_alerts", arguments: '{"limit":5}' } });
+    expect(req.body.messages[3]).toEqual({ role: "tool", tool_call_id: "c0", content: "{}" });
+  });
+
+  it("explains a missing model and an unreachable server", async () => {
+    const missing = fakeServer(() => ({ status: 404, text: '{"error":"model \\"qwen3:8b\\" not found, try pulling it first"}' }));
+    await expect(openAiCompatibleClient({ ...opts, fetchImpl: missing.fetchImpl }).chat({ messages: [], tools: [] })).rejects.toThrow(/ollama pull qwen3:8b/);
+    const down = (async () => {
+      throw new TypeError("fetch failed");
+    }) as typeof fetch;
+    await expect(openAiCompatibleClient({ ...opts, fetchImpl: down }).chat({ messages: [], tools: [] })).rejects.toThrow(/Can't reach Ollama/);
+    expect(await openAiCompatibleClient({ ...opts, fetchImpl: down }).health()).toMatchObject({ ok: false, message: expect.stringMatching(/Can't reach/) });
+  });
+
+  it("checks that the model is installed", async () => {
+    const list = (ids: string[]) => fakeServer(() => ({ json: { data: ids.map((id) => ({ id })) } })).fetchImpl;
+    expect(await openAiCompatibleClient({ ...opts, fetchImpl: list(["qwen3:8b", "llama3.2:latest"]) }).health()).toEqual({ ok: true });
+    expect(await openAiCompatibleClient({ ...opts, model: "llama3.2", fetchImpl: list(["llama3.2:latest"]) }).health()).toEqual({ ok: true });
+    const none = await openAiCompatibleClient({ ...opts, fetchImpl: list(["llama3.2:latest"]) }).health();
+    expect(none).toMatchObject({ ok: false, message: expect.stringMatching(/ollama pull qwen3:8b/) });
+  });
+
+  it("drops reasoning tags from answers", () => {
+    expect(stripThinking("<think>let me see</think>\nPune is rising.")).toBe("Pune is rising.");
+    expect(stripThinking("<think>never closed")).toBe("");
+  });
+});
+
 describe("insights tools", () => {
   it("publishes a JSON schema per tool with no brand or id fields", () => {
     for (const t of toolDefinitions()) {
-      expect(t.input_schema.type).toBe("object");
-      const props = Object.keys((t.input_schema.properties as object) ?? {});
+      expect(t.parameters.type).toBe("object");
+      const props = Object.keys((t.parameters.properties as object) ?? {});
       expect(props.some((p) => /brand|user|_id$|^id$/i.test(p))).toBe(false);
     }
   });

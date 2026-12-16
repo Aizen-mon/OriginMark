@@ -1,9 +1,8 @@
 import { Router } from "express";
 import { rateLimit } from "express-rate-limit";
 import { z } from "zod";
-import Anthropic from "@anthropic-ai/sdk";
 import type { AppDeps } from "../../deps.js";
-import { AI_NOT_CONFIGURED } from "../../lib/ai.js";
+import { AI_OFF_MESSAGE, AiUnavailableError } from "../../lib/ai.js";
 import { HttpError } from "../../lib/errors.js";
 import { requireMembership } from "../../middleware/tenant.js";
 import { body } from "../../middleware/validate.js";
@@ -20,7 +19,7 @@ const chatBody = z.object({
 export function insightsRoutes(deps: AppDeps, perMinute = 20): Router {
   const r = Router({ mergeParams: true });
 
-  // Each question can cost several model calls, so keep a tighter per-user limit than the rest of the API.
+  // Each question can take several model calls, so keep a tighter per-user limit than the rest of the API.
   const limiter = rateLimit({
     windowMs: 60_000,
     limit: perMinute,
@@ -31,29 +30,19 @@ export function insightsRoutes(deps: AppDeps, perMinute = 20): Router {
       res.status(429).json({ error: { code: "rate_limited", message: "Too many questions in a minute. Wait a moment and try again." } }),
   });
 
-  r.get("/status", requireMembership(), (_req, res) => {
-    res.json(deps.ai ? { enabled: true, model: deps.ai.model } : { enabled: false, message: AI_NOT_CONFIGURED });
+  r.get("/status", requireMembership(), async (_req, res) => {
+    if (!deps.ai) return void res.json({ enabled: false, message: AI_OFF_MESSAGE });
+    const health = await deps.ai.health();
+    res.json(health.ok ? { enabled: true, model: deps.ai.label } : { enabled: false, model: deps.ai.label, message: health.message });
   });
 
   r.post("/chat", requireMembership(), limiter, async (req, res) => {
-    if (!deps.ai) throw new HttpError(503, AI_NOT_CONFIGURED, "ai_not_configured");
+    if (!deps.ai) throw new HttpError(503, AI_OFF_MESSAGE, "ai_off");
     const { messages } = body(req, chatBody);
     try {
-      const answer = await askInsights(deps.ai, req.brand!, messages);
-      res.json(answer);
+      res.json(await askInsights(deps.ai, req.brand!, messages));
     } catch (err) {
-      if (err instanceof HttpError) throw err;
-      if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-        console.error("[insights] Anthropic rejected the API key:", err.message);
-        throw new HttpError(503, "The insights assistant's API key was rejected. Ask your OriginMark admin to check ANTHROPIC_API_KEY.", "ai_not_configured");
-      }
-      if (err instanceof Anthropic.RateLimitError) {
-        throw new HttpError(503, "The insights assistant is busy right now. Try again in a minute.", "ai_busy");
-      }
-      if (err instanceof Anthropic.APIError) {
-        console.error("[insights] Anthropic API error", err.status, err.message);
-        throw new HttpError(502, "The insights assistant couldn't answer right now. Try again in a minute.", "ai_error");
-      }
+      if (err instanceof AiUnavailableError) throw new HttpError(503, err.message, "ai_unavailable");
       throw err;
     }
   });
