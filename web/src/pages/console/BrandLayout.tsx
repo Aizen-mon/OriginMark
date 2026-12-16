@@ -1,6 +1,6 @@
 import { NavLink, Outlet, useOutletContext, useParams, Link } from "react-router";
 import { UserButton } from "@clerk/react";
-import { Bell, Boxes, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
+import { Bell, Boxes, Camera, LayoutDashboard, Package, Settings as SettingsIcon, Users } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { ErrorNote, Spinner, cx } from "@/components/ui";
 import { useApi } from "@/lib/api";
@@ -78,6 +78,13 @@ export default function BrandLayout() {
             </NavLink>
           ))}
         </nav>
+        <Link
+          to="/scan"
+          target="_blank"
+          className="mt-4 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-sm text-slate-600 hover:bg-slate-50"
+        >
+          <Camera size={16} /> Scan a code
+        </Link>
         <div className="mt-auto px-2">
           <UserButton />
         </div>
@@ -85,7 +92,12 @@ export default function BrandLayout() {
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
           <Logo />
-          <UserButton />
+          <div className="flex items-center gap-3">
+            <Link to="/scan" target="_blank" aria-label="Scan a code" className="text-slate-600">
+              <Camera size={20} />
+            </Link>
+            <UserButton />
+          </div>
         </div>
         <nav className="flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-2 py-2 md:hidden">
           {nav.map(({ to, label, end }) => (

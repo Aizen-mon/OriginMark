@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { MapPin, QrCode, ScanLine, ShieldAlert } from "lucide-react";
+import { Camera, MapPin, QrCode, ScanLine, ShieldAlert } from "lucide-react";
 import { Logo } from "@/components/Logo";
 import { Button, Card, Input } from "@/components/ui";
 import { APP_NAME } from "@/config/app";
@@ -20,9 +20,16 @@ export default function Landing() {
     <div className="min-h-screen">
       <header className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
         <Logo />
-        <Link to="/app">
-          <Button variant="secondary">Brand sign in</Button>
-        </Link>
+        <div className="flex gap-2">
+          <Link to="/scan">
+            <Button>
+              <Camera size={16} /> Scan
+            </Button>
+          </Link>
+          <Link to="/app">
+            <Button variant="secondary">Brand sign in</Button>
+          </Link>
+        </div>
       </header>
 
       <main className="mx-auto max-w-5xl px-6 pt-10 pb-20">
@@ -33,6 +40,12 @@ export default function Landing() {
           {APP_NAME} prints a unique signed code on every pack. Shoppers scan to check it's genuine, no app or login
           needed, and you see where copies show up.
         </p>
+
+        <Link to="/scan" className="mt-8 inline-block">
+          <Button className="px-5 py-3 text-base">
+            <Camera size={18} /> Scan a product
+          </Button>
+        </Link>
 
         <div className="mt-10 grid gap-4 sm:grid-cols-3">
           {[
