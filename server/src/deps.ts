@@ -3,6 +3,7 @@ import type { AuthProvider } from "./middleware/auth.js";
 import type { GeoResolver } from "./lib/geo.js";
 import type { OtpSender } from "./lib/sms.js";
 import type { Mailer } from "./lib/email.js";
+import type { AiClient } from "./lib/ai.js";
 
 export interface AppDeps {
   env: Env;
@@ -11,4 +12,6 @@ export interface AppDeps {
   /** Sends one-time codes to verify shoppers' phones; null when verification is off. */
   otp: OtpSender | null;
   mailer: Mailer;
+  /** Model client for the insights assistant; null when AI_PROVIDER=off. */
+  ai: AiClient | null;
 }

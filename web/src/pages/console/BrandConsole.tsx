@@ -1,5 +1,5 @@
 import { ClerkProvider, SignIn, useAuth } from "@clerk/react";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Route, Routes } from "react-router";
 import { Card, Spinner } from "@/components/ui";
 import { Logo } from "@/components/Logo";
@@ -11,7 +11,10 @@ import Products from "./Products";
 import Batches from "./Batches";
 import Alerts from "./Alerts";
 import Customers from "./Customers";
+import Sellers from "./Sellers";
 import Settings from "./Settings";
+// The assistant pulls in a Markdown renderer, so it loads only when opened.
+const Insights = lazy(() => import("./Insights"));
 import InviteAccept from "./InviteAccept";
 import { NotFound } from "@/components/NotFound";
 
@@ -53,10 +56,19 @@ export default function BrandConsole() {
           <Route path="invite/:token" element={<InviteAccept />} />
           <Route path=":brandId" element={<BrandLayout />}>
             <Route index element={<Dashboard />} />
+            <Route
+              path="insights"
+              element={
+                <Suspense fallback={<Spinner />}>
+                  <Insights />
+                </Suspense>
+              }
+            />
             <Route path="products" element={<Products />} />
             <Route path="batches" element={<Batches />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="customers" element={<Customers />} />
+            <Route path="sellers" element={<Sellers />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<NotFound inline backTo="." backLabel="Back to the dashboard" />} />
           </Route>

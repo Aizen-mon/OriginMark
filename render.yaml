@@ -43,3 +43,11 @@ services:
         sync: false
       - key: EMAIL_FROM
         sync: false
+      # Insights assistant (free, open-source model in Ollama). Render can't run the model
+      # itself: point AI_BASE_URL at a machine running Ollama, or set AI_PROVIDER=off.
+      - key: AI_PROVIDER
+        sync: false
+      - key: AI_BASE_URL
+        sync: false
+      - key: AI_MODEL
+        value: qwen3:8b

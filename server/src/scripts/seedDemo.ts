@@ -18,11 +18,26 @@ import { randomBytes } from "node:crypto";
 import mongoose, { type Types } from "mongoose";
 import { loadEnv } from "../config/env.js";
 import { connectDb, disconnectDb } from "../db/connect.js";
-import { Alert, Batch, Brand, Claim, Customer, Membership, Product, ScanEvent, SigningKey, Unit } from "../db/models.js";
+import {
+  Alert,
+  Batch,
+  Brand,
+  Claim,
+  Customer,
+  Membership,
+  Product,
+  PurchaseReport,
+  ReceiptImage,
+  ScanEvent,
+  Seller,
+  SigningKey,
+  Unit,
+} from "../db/models.js";
 import { formatCode, getOrCreateSigningKey } from "../modules/codes/codes.js";
 import { createBatchWithUnits } from "../modules/batches/service.js";
 import { claimUnit, recordScan } from "../modules/scans/service.js";
 import { addMonths } from "../modules/rewards/rewards.js";
+import { reportPurchase, type ReportInput } from "../modules/sellers/service.js";
 import type { GeoInfo } from "../lib/geo.js";
 
 const DEMO_SLUG = "pureform-demo";
@@ -96,6 +111,22 @@ function geo(c: City): GeoInfo {
     lng: +(c.lng + (rand() - 0.5) * 0.08).toFixed(4),
   };
 }
+
+// Where shoppers say they bought packs. Genuine buyers mostly name official stores;
+// people holding copied labels keep naming the same few shady sellers.
+type Shop = Omit<ReportInput, "deviceId"> & { price: number };
+const GOOD_SHOPS: Shop[] = [
+  { marketplace: "flipkart", sellerName: "PureForm Official", price: 2499 },
+  { marketplace: "amazon", sellerName: "PureForm Nutrition Store", listingUrl: "https://www.amazon.in/sp?seller=A2PUREFORM01", price: 2549 },
+  { marketplace: "healthkart", sellerName: "HealthKart", price: 2599 },
+  { marketplace: "brand_website", sellerName: "pureform.example", price: 2399 },
+  { marketplace: "nykaa", sellerName: "Nykaa Wellness", price: 2575 },
+];
+const BAD_SHOPS: Shop[] = [
+  { marketplace: "amazon", sellerName: "Muscle Deals India", listingUrl: "https://www.amazon.in/sp?seller=A9MDEALS77", price: 1499 },
+  { marketplace: "meesho", sellerName: "SuppMart Wholesale", price: 1299 },
+  { marketplace: "instagram_whatsapp", sellerName: "gains.supplements.hub", price: 1199 },
+];
 
 const LAB = "https://example.com/pureform/lab-reports";
 
@@ -195,7 +226,7 @@ async function main() {
     if (!reset) throw new Error(`Demo brand already exists (slug ${DEMO_SLUG}). Re-run with --reset to rebuild it.`);
     const brandId = existing._id;
     await Promise.all(
-      [Membership, SigningKey, Product, Batch, Unit, ScanEvent, Alert, Claim, Customer].map((m) =>
+      [Membership, SigningKey, Product, Batch, Unit, ScanEvent, Alert, Claim, Customer, Seller, PurchaseReport, ReceiptImage].map((m) =>
         (m as unknown as mongoose.Model<unknown>).deleteMany({ brandId }),
       ),
     );
@@ -288,6 +319,19 @@ async function main() {
     },
   });
 
+  const report = (code: string, at: number, city: City, device: string, shop: Shop): Step => ({
+    at,
+    run: async () => {
+      const { price, ...input } = shop;
+      const paid = Math.round(price * (0.92 + rand() * 0.12));
+      await reportPurchase(code, { ...input, price: paid, deviceId: device }, { pepper: env.HASH_PEPPER, city: city.city });
+      await settleTimes(at);
+    },
+  });
+  const goodShop = () => (chance(0.08) ? { marketplace: "gym_or_local_store" as const, sellerName: "Iron Paradise Gym", price: 2450 } : pick(GOOD_SHOPS));
+  // Copies cluster: most come from the first two shady sellers.
+  const badShop = () => BAD_SHOPS[chance(0.45) ? 0 : chance(0.6) ? 1 : 2]!;
+
   // Everything written during this step happened "now" in real time; move it to `at`.
   async function settleTimes(at: number) {
     const t = new Date(at);
@@ -316,6 +360,9 @@ async function main() {
       );
       await Unit.collection.updateOne({ _id: c.unitId }, { $set: { claimedAt: t } });
     }
+    await PurchaseReport.collection.updateMany({ brandId, createdAt: fresh }, { $set: backdate(t) });
+    await Seller.collection.updateMany({ brandId, createdAt: fresh }, { $set: { createdAt: t } });
+    await Seller.collection.updateMany({ brandId, lastReportAt: fresh }, { $set: { lastReportAt: t, updatedAt: t } });
     await Customer.collection.updateMany({ brandId, createdAt: fresh }, { $set: { createdAt: t, consentAt: t } });
     await Customer.collection.updateMany({ brandId, lastClaimAt: fresh }, { $set: { lastClaimAt: t, updatedAt: t } });
   }
@@ -347,7 +394,10 @@ async function main() {
           const c = pickCity(seen);
           seen.push(c);
           t = later(t, 4, 72);
-          push(t, (at) => scan(u.code, at, c, deviceId()));
+          const holder = deviceId();
+          if (push(t, (at) => scan(u.code, at, c, holder)) && chance(0.6)) {
+            push(later(t!, 0.01, 0.1), (at) => report(u.code, at, c, holder, badShop()));
+          }
         }
         continue;
       }
@@ -361,10 +411,17 @@ async function main() {
       if (tc !== null) {
         const phone = chance(0.75) ? pick(PHONES) : undefined;
         steps.push(claim(u.code, tc, home, buyer, phone));
+        if (chance(0.35)) push(later(tc, 0.01, 0.1), (at) => report(u.code, at, home, buyer, goodShop()));
         if (chance(0.2)) push(later(tc, 24, 240), (at) => scan(u.code, at, home, buyer));
         // Someone else scans the claimed pack later: a refilled or resold tub.
         if (afterClaim < 5 && chance(0.04)) {
-          if (push(later(tc, 48, 400), (at) => scan(u.code, at, pickCity([home]), deviceId()))) afterClaim++;
+          const resold = deviceId();
+          const where = pickCity([home]);
+          const ta = later(tc, 48, 400);
+          if (push(ta, (at) => scan(u.code, at, where, resold))) {
+            afterClaim++;
+            push(later(ta!, 0.01, 0.1), (at) => report(u.code, at, where, resold, badShop()));
+          }
         }
       } else if (chance(0.15)) {
         // Genuine second look in the same city by a friend or the shop.
@@ -393,6 +450,12 @@ async function main() {
     if (++done % 100 === 0) console.log(`  ${done}/${steps.length}`);
   }
 
+  // The brand has already confirmed its own stores.
+  await Seller.updateMany(
+    { brandId, name: { $in: ["PureForm Official", "PureForm Nutrition Store", "pureform.example"] } },
+    { $set: { status: "authorized" } },
+  );
+
   // Unit first/last scan times from the (backdated) events.
   const spans = await ScanEvent.aggregate<{ _id: Types.ObjectId; first: Date; last: Date }>([
     { $match: { brandId, unitId: { $ne: null } } },
@@ -404,14 +467,16 @@ async function main() {
     );
   }
 
-  const [scans, claims, customers, alerts] = await Promise.all([
+  const [scans, claims, customers, alerts, reports, sellers] = await Promise.all([
     ScanEvent.countDocuments({ brandId }),
     Claim.countDocuments({ brandId }),
     Customer.countDocuments({ brandId }),
     Alert.countDocuments({ brandId }),
+    PurchaseReport.countDocuments({ brandId }),
+    Seller.countDocuments({ brandId }),
   ]);
   console.log(`\nDone: "PureForm Nutrition" for ${owner}`);
-  console.log(`  ${PRODUCTS.length} products, ${BATCHES.length} batches, ${scans} scans, ${claims} claims, ${customers} loyalty members, ${alerts} alerts`);
+  console.log(`  ${PRODUCTS.length} products, ${BATCHES.length} batches, ${scans} scans, ${claims} claims, ${customers} loyalty members, ${alerts} alerts, ${reports} seller reports from ${sellers} sellers`);
 }
 
 main()
