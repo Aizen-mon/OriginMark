@@ -128,3 +128,36 @@ export interface InsightsReply {
   toolCalls: { tool: string; input: unknown; ok: boolean }[];
   stopped?: "limit";
 }
+
+export type SellerStatus = "unreviewed" | "authorized" | "suspicious" | "blocked";
+
+export interface Seller {
+  id: string;
+  marketplace: string;
+  marketplaceLabel: string;
+  name: string | null;
+  url: string | null;
+  status: SellerStatus;
+  note: string | null;
+  reports: number;
+  warningReports: number;
+  flaggedUnits: number;
+  /** 0..100: how strongly shopper reports point at this seller selling copies. */
+  score: number;
+  cities: string[];
+  firstReportAt: string | null;
+  lastReportAt: string | null;
+}
+
+export interface SellerReport {
+  id: string;
+  productName: string;
+  batchNumber: string;
+  city: string | null;
+  price: number | null;
+  scanStatus: string;
+  warning: boolean;
+  packFlagged: boolean;
+  receiptId: string | null;
+  reportedAt: string;
+}

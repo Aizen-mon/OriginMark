@@ -81,6 +81,15 @@ of codes are stored. `SMS_PROVIDER` picks the sender:
 | `twilio` | Other countries. `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` (a number or Messaging Service SID). |
 | `off` | No verification: rewards are granted as soon as a number is entered. |
 
+### Fake seller tracking
+
+After a scan, shoppers are asked "Where did you buy this?". On a genuine scan the question is optional and folded away; when the scan warns that the code looks copied or was claimed by someone else, it opens straight away. The shopper picks the marketplace (Amazon, Flipkart, Meesho, a gym, an Instagram seller and so on), and can add the seller's name, a link to the listing, the price and a photo of the bill.
+
+- Answers are grouped per seller. Spelling variants ("Muscle-Store India", "muscle store india") and seller links (`amazon.in/sp?seller=...`) land on the same seller. Gyms and pharmacies are also split by city.
+- Each seller gets a **suspicion score** from 0 to 100. It rises with the share of reports where the pack already looked copied at scan time and the share of that seller's packs that later raised an alert. It is damped when there are only a few reports.
+- In **Sellers** in the console, admins mark each seller as authorized, suspicious or takedown, add a note, view receipts and export a CSV to attach to marketplace takedown requests.
+- One report per pack and phone: sending again updates the answer. Receipt photos are shrunk in the browser (max 1280 px JPEG, which also drops EXIF location), checked to be real images on the server, and only visible to the brand's team.
+
 ### Team and signing keys
 
 **Invites.** Owners invite teammates by email from Settings, as admin or viewer.
@@ -298,4 +307,5 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 - **AI seller report triage.** Group shopper reports and receipts by suspicious
   seller, once seller reports exist.
 - SMS/WhatsApp follow-ups to consented customers
+- Matching seller reports to live marketplace listings automatically
 - Redeeming loyalty points (today brands see balances and export them)

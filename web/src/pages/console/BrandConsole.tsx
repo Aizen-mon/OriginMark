@@ -11,6 +11,7 @@ import Products from "./Products";
 import Batches from "./Batches";
 import Alerts from "./Alerts";
 import Customers from "./Customers";
+import Sellers from "./Sellers";
 import Settings from "./Settings";
 // The assistant pulls in a Markdown renderer, so it loads only when opened.
 const Insights = lazy(() => import("./Insights"));
@@ -67,6 +68,7 @@ export default function BrandConsole() {
             <Route path="batches" element={<Batches />} />
             <Route path="alerts" element={<Alerts />} />
             <Route path="customers" element={<Customers />} />
+            <Route path="sellers" element={<Sellers />} />
             <Route path="settings" element={<Settings />} />
             <Route path="*" element={<NotFound inline backTo="." backLabel="Back to the dashboard" />} />
           </Route>
