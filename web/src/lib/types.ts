@@ -90,14 +90,27 @@ export interface MyRewards {
   certificate: { url: string; label: string } | null;
 }
 
+export interface Verification {
+  challengeId: string;
+  phoneLast4: string;
+  expiresAt: string;
+  resendAfterSeconds: number;
+  /** Local development only: the server's console SMS sender shares the code. */
+  devCode?: string;
+}
+
 export interface ClaimResult {
   claimedAt: string;
   city: string | null;
   rewards: MyRewards;
+  /** Present when a phone was entered and must be confirmed with a texted code. */
+  verification?: Verification | { error: string } | null;
 }
 
 export interface ScanResult {
   status: ScanStatus;
+  /** For invalid codes: "revoked_key" when the brand withdrew the key that signed it. */
+  reason?: "revoked_key";
   brand?: { name: string; phoneCapture: boolean; support?: { email: string | null; phone: string | null } };
   product?: Omit<Product, "reward">;
   rewards?: { offer: RewardOffer | null; mine: MyRewards | null };

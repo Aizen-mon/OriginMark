@@ -7,6 +7,8 @@ import { createApp, type RateLimits } from "../src/app.js";
 import { loadEnv } from "../src/config/env.js";
 import type { AuthProvider } from "../src/middleware/auth.js";
 import type { GeoInfo } from "../src/lib/geo.js";
+import type { OtpSender } from "../src/lib/sms.js";
+import type { EmailMessage, Mailer } from "../src/lib/email.js";
 
 export const testEnv = loadEnv({
   NODE_ENV: "test",
@@ -15,12 +17,44 @@ export const testEnv = loadEnv({
   PUBLIC_SCAN_BASE_URL: "https://verify.example.com",
   MASTER_ENCRYPTION_KEY: randomBytes(32).toString("base64"),
   HASH_PEPPER: randomBytes(32).toString("base64"),
+  // Most tests check rewards directly; the OTP tests turn verification on.
+  SMS_PROVIDER: "off",
 });
+
+/** Verified emails per test user, for invite tests. */
+export const testEmails = new Map<string, string[]>();
 
 /** Stand-in for Clerk: the user id comes from a test-only header. */
 export const fakeAuth: AuthProvider = {
   middleware: (_req, _res, next) => next(),
   getUserId: (req) => (req.headers["x-test-user"] as string | undefined) ?? null,
+  getVerifiedEmails: async (userId) => testEmails.get(userId) ?? [],
+};
+
+/** Captures texts and emails instead of sending them. */
+export const outbox = {
+  sms: [] as { to: string; code: string }[],
+  email: [] as EmailMessage[],
+  failSms: false,
+  clear() {
+    this.sms.length = 0;
+    this.email.length = 0;
+    this.failSms = false;
+  },
+};
+export const testOtp: OtpSender = {
+  name: "test",
+  revealsCode: false,
+  async send(to, code) {
+    if (outbox.failSms) throw new Error("provider down");
+    outbox.sms.push({ to, code });
+  },
+};
+export const testMailer: Mailer = {
+  name: "test",
+  async send(msg) {
+    outbox.email.push(msg);
+  },
 };
 
 /** Tests set location per request with x-test-city / x-test-lat / x-test-lng headers. */
@@ -51,8 +85,11 @@ export async function closeTestDb() {
   await mongoose.disconnect();
 }
 
-export function makeApp(limits?: RateLimits) {
-  const app = createApp({ env: testEnv, auth: fakeAuth, geo: fakeGeo }, limits ?? { publicPerMinute: 10_000, apiPerMinute: 10_000 });
+export function makeApp(limits?: RateLimits, opts: { otp?: boolean } = {}) {
+  const app = createApp(
+    { env: testEnv, auth: fakeAuth, geo: fakeGeo, otp: opts.otp ? testOtp : null, mailer: testMailer },
+    limits ?? { publicPerMinute: 10_000, apiPerMinute: 10_000 },
+  );
   return supertest(app);
 }
 

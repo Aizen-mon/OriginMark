@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { parse } from "../src/middleware/validate.js";
 import { randomBytes } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { decrypt, ed25519Sign, ed25519Verify, encrypt, generateEd25519 } from "../src/lib/crypto.js";
@@ -85,8 +87,42 @@ describe("environment", () => {
   it("requires Clerk keys and explicit origins in production", () => {
     expect(() => loadEnv({ ...good, NODE_ENV: "production" })).toThrow(/CLERK/);
     expect(() =>
-      loadEnv({ ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", CORS_ORIGINS: "*" }),
+      loadEnv({ ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", SMS_PROVIDER: "off", CORS_ORIGINS: "*" }),
     ).toThrow(/CORS_ORIGINS/);
+  });
+
+  it("refuses the console SMS sender in production and checks provider keys", () => {
+    const prod = { ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk" };
+    expect(() => loadEnv(prod)).toThrow(/SMS_PROVIDER=console/);
+    expect(() => loadEnv({ ...prod, SMS_PROVIDER: "msg91" })).toThrow(/MSG91_AUTH_KEY, MSG91_TEMPLATE_ID/);
+    expect(() => loadEnv({ ...prod, SMS_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "AC1" })).toThrow(/TWILIO_AUTH_TOKEN/);
+    expect(() => loadEnv({ ...good, EMAIL_PROVIDER: "resend" })).toThrow(/RESEND_API_KEY/);
+    expect(loadEnv({ ...prod, SMS_PROVIDER: "msg91", MSG91_AUTH_KEY: "k", MSG91_TEMPLATE_ID: "t" }).SMS_PROVIDER).toBe("msg91");
+  });
+});
+
+describe("validation messages", () => {
+  const schema = z.object({
+    batchNumber: z.string().min(2).max(5),
+    quantity: z.number().int().min(1).max(10_000),
+    email: z.email(),
+    phone: z.string().regex(/^\d+$/, "enter digits only"),
+  });
+  const msg = (data: unknown) => {
+    try {
+      parse(schema, data);
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  const ok = { batchNumber: "B-1", quantity: 5, email: "a@b.co", phone: "123" };
+  it("names the field in plain words and explains the rule", () => {
+    expect(msg({ ...ok, batchNumber: "B" })).toBe("Batch number: must be at least 2 characters");
+    expect(msg({ ...ok, quantity: 20_000 })).toBe("Quantity: must be at most 10,000");
+    expect(msg({ ...ok, email: "nope" })).toBe("Email: enter a valid email address");
+    expect(msg({ ...ok, quantity: undefined })).toBe("Quantity: is required");
+    expect(msg({ ...ok, phone: "x" })).toBe("Phone: enter digits only");
   });
 });
 

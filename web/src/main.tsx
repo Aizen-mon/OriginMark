@@ -5,6 +5,7 @@ import "./index.css";
 import Landing from "./pages/Landing";
 import ScanPage from "./pages/ScanPage";
 import { Spinner } from "./components/ui";
+import { NotFound } from "./components/NotFound";
 
 // The brand console (Clerk, charts, map) is split out so the public scan page stays light.
 const BrandConsole = lazy(() => import("./pages/console/BrandConsole"));
@@ -38,7 +39,7 @@ createRoot(document.getElementById("root")!).render(
             </Suspense>
           }
         />
-        <Route path="*" element={<Landing />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </BrowserRouter>
   </StrictMode>,

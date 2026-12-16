@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { Alert, Brand, Membership, SigningKey } from "../../db/models.js";
+import { Alert, Brand, Membership } from "../../db/models.js";
 import { conflict, notFound, badRequest } from "../../lib/errors.js";
 import { cleanText, slugify } from "../../lib/text.js";
 import { randomId } from "../../lib/crypto.js";
@@ -70,15 +70,18 @@ export function brandRoutes(deps: AppDeps): Router {
     res.json({ brand: { ...publicBrand(brand!), role: req.role } });
   });
 
-  /** Public key so anyone can verify a code offline. */
-  r.get("/brands/:brandId/keys", requireMembership(), async (req, res) => {
-    const keys = await SigningKey.find(brandScope(req)).lean();
-    res.json({ keys: keys.map((k) => ({ kid: k.kid, publicKeyPem: k.publicKeyPem, active: k.active })) });
-  });
-
   r.get("/brands/:brandId/members", requireMembership(), async (req, res) => {
     const members = await Membership.find(brandScope(req)).lean();
-    res.json({ members: members.map((m) => ({ userId: m.userId, role: m.role, addedAt: m.createdAt })) });
+    // Show an email next to each id; a Clerk hiccup shouldn't break the page.
+    const emails = await Promise.all(
+      members.map((m) =>
+        deps.auth
+          .getVerifiedEmails(m.userId)
+          .then((e) => e[0] ?? null)
+          .catch(() => null),
+      ),
+    );
+    res.json({ members: members.map((m, i) => ({ userId: m.userId, email: emails[i], role: m.role, addedAt: m.createdAt })) });
   });
 
   r.post("/brands/:brandId/members", requireMembership("owner"), async (req, res) => {

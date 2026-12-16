@@ -33,7 +33,7 @@ const PAGE = 25;
 export default function Customers() {
   const { brand } = useBrand();
   const api = useApi();
-  const { data, error, loading } = useData(() => api.get<CustomersData>(`/brands/${brand.id}/customers`), [brand.id]);
+  const { data, error, loading, reload } = useData(() => api.get<CustomersData>(`/brands/${brand.id}/customers`), [brand.id]);
   const [tab, setTab] = useState<"claims" | "members">("claims");
   const [shown, setShown] = useState(PAGE);
   const [exportError, setExportError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export default function Customers() {
         }
       />
       <div className="space-y-4">
-        <ErrorNote message={error ?? exportError} />
+        <ErrorNote message={error ?? exportError} onRetry={error ? reload : undefined} />
         {loading && !data && <TableSkeleton />}
         {data && (
           <>

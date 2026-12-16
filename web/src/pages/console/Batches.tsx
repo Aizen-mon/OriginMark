@@ -136,7 +136,7 @@ export default function Batches() {
         }
       />
       <div className="space-y-4">
-        <ErrorNote message={error ?? actionError} />
+        <ErrorNote message={error ?? actionError} onRetry={error ? reload : undefined} />
         {data && !products.length && (
           <EmptyState
             icon={Package}

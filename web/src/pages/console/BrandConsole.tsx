@@ -12,6 +12,8 @@ import Batches from "./Batches";
 import Alerts from "./Alerts";
 import Customers from "./Customers";
 import Settings from "./Settings";
+import InviteAccept from "./InviteAccept";
+import { NotFound } from "@/components/NotFound";
 
 function RequireSignIn({ children }: { children: ReactNode }) {
   const { isLoaded, isSignedIn } = useAuth();
@@ -48,6 +50,7 @@ export default function BrandConsole() {
       <RequireSignIn>
         <Routes>
           <Route index element={<Workspaces />} />
+          <Route path="invite/:token" element={<InviteAccept />} />
           <Route path=":brandId" element={<BrandLayout />}>
             <Route index element={<Dashboard />} />
             <Route path="products" element={<Products />} />
@@ -55,7 +58,9 @@ export default function BrandConsole() {
             <Route path="alerts" element={<Alerts />} />
             <Route path="customers" element={<Customers />} />
             <Route path="settings" element={<Settings />} />
+            <Route path="*" element={<NotFound inline backTo="." backLabel="Back to the dashboard" />} />
           </Route>
+          <Route path="*" element={<NotFound backTo="/app" backLabel="Go to your workspaces" />} />
         </Routes>
       </RequireSignIn>
     </ClerkProvider>

@@ -1,7 +1,7 @@
 import { useAuth } from "@clerk/react";
 import { useCallback } from "react";
 import { API_URL } from "@/config/app";
-import { handle } from "./http";
+import { handle, safeFetch } from "./http";
 
 export { ApiError } from "./http";
 
@@ -18,7 +18,7 @@ export function useApi(): Api {
   const authedFetch = useCallback(
     async (path: string, init: RequestInit = {}) => {
       const token = await getToken();
-      return fetch(`${API_URL}/api${path}`, {
+      return safeFetch(`${API_URL}/api${path}`, {
         ...init,
         headers: {
           ...(init.body ? { "Content-Type": "application/json" } : {}),

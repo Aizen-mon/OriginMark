@@ -21,7 +21,7 @@ import { Button, Card, Input, Skeleton, Spinner, cx } from "@/components/ui";
 import { ApiError, publicPost } from "@/lib/http";
 import { getDeviceId } from "@/lib/device";
 import { formatDate, formatDateTime, place, timeAgo } from "@/lib/format";
-import type { ClaimResult, MyRewards, RewardOffer, ScanResult, ScanStatus } from "@/lib/types";
+import type { ClaimResult, MyRewards, RewardOffer, ScanResult, ScanStatus, Verification } from "@/lib/types";
 import { APP_NAME } from "@/config/app";
 
 type Look = { tone: "good" | "warn" | "bad"; icon: typeof BadgeCheck; title: string; text: (r: ScanResult) => ReactNode };
@@ -72,7 +72,10 @@ const looks: Record<ScanStatus, Look> = {
     tone: "bad",
     icon: ShieldX,
     title: "Not a genuine code",
-    text: () => "This code wasn't issued by any brand on " + APP_NAME + ". The product may be counterfeit.",
+    text: (r) =>
+      r.reason === "revoked_key"
+        ? "The brand has withdrawn the key this code was signed with, so it can no longer be trusted. The label may have been copied."
+        : "This code wasn't issued by any brand on " + APP_NAME + ". The product may be counterfeit.",
   },
 };
 
@@ -210,7 +213,10 @@ function ProductThumb({ name, imageUrl }: { name: string; imageUrl?: string }) {
   );
 }
 
+type Pending = { verification: NonNullable<ClaimResult["verification"]>; phone: string } | null;
+
 function Result({ result, code, onClaimed }: { result: ScanResult; code: string; onClaimed: (r: ScanResult) => void }) {
+  const [pending, setPending] = useState<Pending>(null);
   const look = looks[result.status];
   const tone = toneCls[look.tone];
   const Icon = look.icon;
@@ -267,15 +273,16 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
             code={code}
             offer={result.rewards?.offer ?? null}
             phoneCapture={!!result.brand?.phoneCapture}
-            onClaimed={(c) =>
+            onClaimed={(c, phone) => {
+              if (c.verification) setPending({ verification: c.verification, phone });
               onClaimed({
                 ...result,
                 status: "claimed_by_you",
                 claim: { claimedAt: c.claimedAt, city: c.city },
                 canClaim: false,
                 rewards: { offer: result.rewards?.offer ?? null, mine: c.rewards },
-              })
-            }
+              });
+            }}
           />
         )}
 
@@ -284,7 +291,12 @@ function Result({ result, code, onClaimed }: { result: ScanResult; code: string;
             code={code}
             mine={result.rewards.mine}
             offer={result.rewards.offer}
-            onRegistered={(mine) => onClaimed({ ...result, rewards: { offer: result.rewards?.offer ?? null, mine } })}
+            pending={pending}
+            setPending={setPending}
+            onRegistered={(mine) => {
+              setPending(null);
+              onClaimed({ ...result, rewards: { offer: result.rewards?.offer ?? null, mine } });
+            }}
           />
         )}
 
@@ -414,7 +426,7 @@ function ClaimCard({
   code: string;
   offer: RewardOffer | null;
   phoneCapture: boolean;
-  onClaimed: (claim: ClaimResult) => void;
+  onClaimed: (claim: ClaimResult, phone: string) => void;
 }) {
   const [phone, setPhone] = useState("");
   const [consent, setConsent] = useState(false);
@@ -430,7 +442,7 @@ function ClaimCard({
       const body: Record<string, unknown> = { code, deviceId: getDeviceId() };
       if (phone.trim()) Object.assign(body, { phone: phone.trim(), consent });
       const res = await publicPost<{ claim: ClaimResult }>("/claims", body);
-      onClaimed(res.claim);
+      onClaimed(res.claim, phone.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't claim this pack");
     } finally {
@@ -480,40 +492,45 @@ function MyRewardsCard({
   code,
   mine,
   offer,
+  pending,
+  setPending,
   onRegistered,
 }: {
   code: string;
   mine: MyRewards;
   offer: RewardOffer | null;
+  pending: Pending;
+  setPending: (p: Pending) => void;
   onRegistered: (mine: MyRewards) => void;
 }) {
-  const [phone, setPhone] = useState("");
-  const [consent, setConsent] = useState(false);
+  const [phone, setPhone] = useState(pending?.phone ?? "");
+  const [consent, setConsent] = useState(!!pending);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const canRegister = !mine.registered && needsPhone(offer);
+  const [error, setError] = useState<string | null>(pending && "error" in pending.verification ? pending.verification.error : null);
+  const verifying = pending && "challengeId" in pending.verification ? pending.verification : null;
+  const canRegister = !mine.registered && (needsPhone(offer) || !!pending);
   const hasAnything = mine.warrantyUntil || mine.points || mine.certificate || canRegister;
   if (!hasAnything) return null;
 
-  async function register(e: FormEvent) {
-    e.preventDefault();
+  async function register(e?: FormEvent) {
+    e?.preventDefault();
     setBusy(true);
     setError(null);
     try {
-      const res = await publicPost<{ rewards: MyRewards }>("/claims/register", {
+      const res = await publicPost<{ rewards?: MyRewards; verification?: Verification }>("/claims/register", {
         code,
         deviceId: getDeviceId(),
         phone: phone.trim(),
         consent,
       });
-      onRegistered(res.rewards);
+      if (res.verification) setPending({ verification: res.verification, phone: phone.trim() });
+      else if (res.rewards) onRegistered(res.rewards);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't register");
     } finally {
       setBusy(false);
     }
   }
-
   return (
     <Card>
       <h3 className="flex items-center gap-2 font-medium text-slate-900">
@@ -541,7 +558,21 @@ function MyRewardsCard({
         )}
         {mine.registered && mine.phoneLast4 && <li className="text-xs text-slate-500">Registered to phone ending {mine.phoneLast4}</li>}
       </ul>
-      {canRegister && (
+      {canRegister && verifying && (
+        <OtpForm
+          code={code}
+          verification={verifying}
+          onVerified={onRegistered}
+          onResend={() => register()}
+          resending={busy}
+          resendError={error}
+          onChangeNumber={() => {
+            setPending(null);
+            setError(null);
+          }}
+        />
+      )}
+      {canRegister && !verifying && (
         <form onSubmit={register} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
           <p className="text-sm text-slate-600">
             Add your phone to activate {offer?.warrantyMonths ? `your ${offer.warrantyMonths}-month warranty` : "your rewards"}
@@ -550,10 +581,103 @@ function MyRewardsCard({
           <PhoneConsent phone={phone} setPhone={setPhone} consent={consent} setConsent={setConsent} required />
           {error && <p className="text-sm text-red-700">{error}</p>}
           <Button type="submit" className="w-full" disabled={busy || !phone.trim() || !consent}>
-            {busy ? "Saving…" : "Activate rewards"}
+            {busy ? "Sending code…" : "Activate rewards"}
           </Button>
         </form>
       )}
     </Card>
+  );
+}
+
+/** Six-digit code entry, with a resend timer. */
+function OtpForm({
+  code,
+  verification,
+  onVerified,
+  onResend,
+  resending,
+  resendError,
+  onChangeNumber,
+}: {
+  code: string;
+  verification: Verification;
+  onVerified: (mine: MyRewards) => void;
+  onResend: () => void;
+  resending: boolean;
+  resendError: string | null;
+  onChangeNumber: () => void;
+}) {
+  const [otp, setOtp] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [wait, setWait] = useState(verification.resendAfterSeconds);
+
+  useEffect(() => {
+    setWait(verification.resendAfterSeconds);
+    setOtp("");
+    setError(null);
+    const t = setInterval(() => setWait((w) => Math.max(0, w - 1)), 1000);
+    return () => clearInterval(t);
+  }, [verification.challengeId, verification.resendAfterSeconds]);
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await publicPost<{ rewards: MyRewards }>("/claims/verify", {
+        code,
+        deviceId: getDeviceId(),
+        challengeId: verification.challengeId,
+        otp,
+      });
+      onVerified(res.rewards);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't check the code");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form onSubmit={submit} className="mt-4 space-y-3 border-t border-slate-100 pt-4">
+      <p className="text-sm text-slate-700">
+        Enter the 6-digit code we texted to the phone ending <strong>{verification.phoneLast4}</strong>.
+      </p>
+      {verification.devCode && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
+          Test mode: no text was sent. Your code is <span className="font-mono font-semibold">{verification.devCode}</span>.
+        </p>
+      )}
+      <Input
+        inputMode="numeric"
+        autoComplete="one-time-code"
+        pattern="[0-9]{6}"
+        maxLength={6}
+        placeholder="123456"
+        value={otp}
+        onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        aria-label="6-digit code"
+        className="text-center font-mono text-lg tracking-[0.4em]"
+        autoFocus
+      />
+      {(error || resendError) && <p className="text-sm text-red-700">{error || resendError}</p>}
+      <Button type="submit" className="w-full" disabled={busy || otp.length !== 6}>
+        {busy ? "Checking…" : "Verify and activate"}
+      </Button>
+      <div className="flex items-center justify-between text-xs">
+        <button type="button" className="text-slate-500 underline" onClick={onChangeNumber}>
+          Use a different number
+        </button>
+        <button
+          type="button"
+          className="text-brand-700 underline disabled:text-slate-400 disabled:no-underline"
+          disabled={wait > 0 || resending}
+          onClick={onResend}
+        >
+          {resending ? "Sending…" : wait > 0 ? `Resend in ${wait}s` : "Resend code"}
+        </button>
+      </div>
+    </form>
   );
 }

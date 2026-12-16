@@ -2,7 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { body } from "../../middleware/validate.js";
 import type { AppDeps } from "../../deps.js";
-import { claimUnit, recordScan, registerClaim } from "./service.js";
+import { claimUnit, recordScan, registerClaim, verifyClaim } from "./service.js";
 
 const deviceId = z.string().regex(/^[A-Za-z0-9_-]{16,64}$/, "invalid device id");
 const clientCoords = z
@@ -46,18 +46,34 @@ export function scanRoutes(deps: AppDeps): Router {
       geo: deps.geo(req),
       pepper: deps.env.HASH_PEPPER,
       masterKey: deps.env.MASTER_ENCRYPTION_KEY,
+      otp: deps.otp,
     });
     res.status(201).json({ claim: result });
   });
 
-  /** The claimer adds a phone after claiming, to activate warranty and collect points. */
+  const claimCtx = () => ({ pepper: deps.env.HASH_PEPPER, masterKey: deps.env.MASTER_ENCRYPTION_KEY, otp: deps.otp });
+
+  /**
+   * The claimer adds a phone after claiming (or asks for a new code), to activate
+   * warranty and collect points. With verification on, this texts a code.
+   */
   r.post("/claims/register", async (req, res) => {
     const input = body(req, claimInput.extend({ phone: z.string().min(1).max(25) }));
-    const result = await registerClaim(input.code, input, {
-      pepper: deps.env.HASH_PEPPER,
-      masterKey: deps.env.MASTER_ENCRYPTION_KEY,
-    });
-    res.json(result);
+    res.json(await registerClaim(input.code, input, claimCtx()));
+  });
+
+  /** Finishes registration with the code texted to the shopper. */
+  r.post("/claims/verify", async (req, res) => {
+    const input = body(
+      req,
+      z.object({
+        code: z.string().min(1).max(200),
+        deviceId,
+        challengeId: z.string().min(1).max(40),
+        otp: z.string().regex(/^\s*\d{6}\s*$/, "enter the 6-digit code"),
+      }),
+    );
+    res.json(await verifyClaim(input.code, { ...input, otp: input.otp.trim() }, claimCtx()));
   });
 
   return r;

@@ -68,6 +68,34 @@ from the same device. The certificate is unlocked by claiming alone. Granted
 rewards are stored with the claim, so later config changes don't alter them.
 Phones are encrypted; loyalty accounts are matched by a keyed hash of the number.
 
+**Phone verification.** Before warranty and points are tied to a number, the buyer
+types a 6-digit code texted to it. The pack is claimed straight away; only the
+rewards wait for the code. Codes expire after 10 minutes, allow 5 wrong tries, can
+be resent every 30 seconds, and a number gets at most 5 texts an hour. Only hashes
+of codes are stored. `SMS_PROVIDER` picks the sender:
+
+| Value | Use |
+|---|---|
+| `console` (default) | Local development. The code is printed in the API log and shown on the page in a "Test mode" note. Refused in production. |
+| `msg91` | India. Needs an MSG91 account, `MSG91_AUTH_KEY`, and a DLT-approved OTP template (`MSG91_TEMPLATE_ID`) containing `##OTP##`. |
+| `twilio` | Other countries. `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` (a number or Messaging Service SID). |
+| `off` | No verification: rewards are granted as soon as a number is entered. |
+
+### Team and signing keys
+
+**Invites.** Owners invite teammates by email from Settings, as admin or viewer.
+The email has a link that works for 7 days, once, and only for someone signed in
+with that verified email address. The owner also sees the link, to share it if the
+email doesn't arrive. `EMAIL_PROVIDER=console` logs emails (local);
+`EMAIL_PROVIDER=resend` sends them with `RESEND_API_KEY` from a sender on a domain
+verified in Resend (`EMAIL_FROM`).
+
+**Key rotation.** Settings lists every signing key with how many codes it signed.
+"Rotate key" retires the active key and creates a new one for future batches;
+codes already printed keep verifying, so nothing needs reprinting. If an old key
+leaks, "Revoke" makes every code it signed show "Not a genuine code" (you type the
+key id to confirm, and it can't be undone).
+
 ## Project layout
 
 ```
@@ -203,7 +231,5 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 ## Not in v1 (planned)
 
 - Blockchain anchoring and AI fraud scoring (deliberately left out for now)
-- Email invites for teammates (today you add a teammate by their Clerk user ID)
-- Signing key rotation UI
-- SMS/WhatsApp follow-ups to consented customers, and phone OTP before granting rewards
+- SMS/WhatsApp follow-ups to consented customers
 - Redeeming loyalty points (today brands see balances and export them)

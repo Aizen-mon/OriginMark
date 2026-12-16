@@ -12,6 +12,8 @@ import { scanRoutes } from "./modules/scans/routes.js";
 import { dashboardRoutes } from "./modules/dashboard/routes.js";
 import { alertRoutes } from "./modules/alerts/routes.js";
 import { customerRoutes } from "./modules/customers/routes.js";
+import { inviteRoutes } from "./modules/invites/routes.js";
+import { keyRoutes } from "./modules/keys/routes.js";
 import type { AppDeps } from "./deps.js";
 
 export interface RateLimits {
@@ -68,6 +70,8 @@ export function createApp(deps: AppDeps, limits: RateLimits = defaultLimits) {
   api.use(requireUser(deps.auth));
   api.use(limiter(limits.apiPerMinute, (req) => `u:${req.userId}`));
   api.use(brandRoutes(deps));
+  api.use(keyRoutes(deps));
+  api.use(inviteRoutes(deps));
   api.use("/brands/:brandId/products", productRoutes());
   api.use("/brands/:brandId/batches", batchRoutes(deps));
   api.use("/brands/:brandId/dashboard", dashboardRoutes());

@@ -43,10 +43,17 @@ const signingKeySchema = new Schema(
     kid: { type: String, required: true, unique: true },
     publicKeyPem: { type: String, required: true },
     privateKeyEnc: { type: String, required: true, select: false },
+    // The one active key signs new batches. Retired keys still verify the codes they
+    // signed; a revoked key (leaked, say) makes its codes fail verification.
     active: { type: Boolean, default: true },
+    retiredAt: { type: Date },
+    revokedAt: { type: Date },
+    revokedBy: { type: String },
   },
   opts,
 );
+// At most one active key per brand, even if two rotations race.
+signingKeySchema.index({ brandId: 1 }, { unique: true, partialFilterExpression: { active: true }, name: "one_active_key" });
 
 /**
  * What a shopper gets for claiming a unit. A perk is on when its value is set:
@@ -126,7 +133,7 @@ const scanEventSchema = new Schema(
     at: { type: Date, default: () => new Date() },
     result: {
       type: String,
-      enum: ["first_scan", "repeat_scan", "already_claimed", "suspicious", "recalled", "invalid_signature"],
+      enum: ["first_scan", "repeat_scan", "already_claimed", "suspicious", "recalled", "invalid_signature", "revoked_key"],
       required: true,
     },
     city: String,
@@ -203,6 +210,50 @@ const customerSchema = new Schema(
 customerSchema.index({ brandId: 1, phoneHash: 1 }, { unique: true });
 customerSchema.index({ brandId: 1, points: -1 });
 
+/**
+ * A one-time code texted to a shopper to prove they own the phone number they
+ * entered, before warranty and points are tied to it. Only hashes are stored.
+ */
+const otpChallengeSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
+    unitId: { type: Schema.Types.ObjectId, ref: "Unit", required: true },
+    deviceHash: { type: String, required: true },
+    phoneHash: { type: String, required: true },
+    phoneEnc: { type: String, required: true },
+    phoneLast4: { type: String, required: true },
+    codeHash: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    attempts: { type: Number, default: 0 },
+    sends: { type: Number, default: 1 },
+    lastSentAt: { type: Date, required: true },
+    verifiedAt: { type: Date },
+    // Mongo deletes the record a day after it was made.
+    purgeAt: { type: Date, required: true },
+  },
+  opts,
+);
+otpChallengeSchema.index({ unitId: 1, deviceHash: 1 });
+otpChallengeSchema.index({ phoneHash: 1, lastSentAt: -1 });
+otpChallengeSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
+
+/** An emailed invitation to join a brand workspace. The link carries the token; we store its hash. */
+const inviteSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true, index: true },
+    email: { type: String, required: true, lowercase: true, maxlength: 254 },
+    role: { type: String, enum: ["admin", "viewer"], required: true },
+    tokenHash: { type: String, required: true, unique: true },
+    invitedBy: { type: String, required: true },
+    expiresAt: { type: Date, required: true },
+    emailedAt: { type: Date },
+    acceptedAt: { type: Date },
+    acceptedBy: { type: String },
+    revokedAt: { type: Date },
+  },
+  opts,
+);
+
 export const Brand = mongoose.model("Brand", brandSchema);
 export const Membership = mongoose.model("Membership", membershipSchema);
 export const SigningKey = mongoose.model("SigningKey", signingKeySchema);
@@ -213,6 +264,8 @@ export const ScanEvent = mongoose.model("ScanEvent", scanEventSchema);
 export const Alert = mongoose.model("Alert", alertSchema);
 export const Claim = mongoose.model("Claim", claimSchema);
 export const Customer = mongoose.model("Customer", customerSchema);
+export const OtpChallenge = mongoose.model("OtpChallenge", otpChallengeSchema);
+export const Invite = mongoose.model("Invite", inviteSchema);
 
 export type BrandDoc = InferSchemaType<typeof brandSchema> & { _id: Types.ObjectId };
 export type Role = "owner" | "admin" | "viewer";

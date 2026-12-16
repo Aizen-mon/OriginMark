@@ -1,7 +1,9 @@
-import type { Types } from "mongoose";
-import { Alert, Batch, Brand, Claim, Customer, Product, ScanEvent, Unit } from "../../db/models.js";
+import { randomInt } from "node:crypto";
+import { Types } from "mongoose";
+import { Alert, Batch, Brand, Claim, Customer, OtpChallenge, Product, ScanEvent, Unit } from "../../db/models.js";
 import { conflict, badRequest, HttpError } from "../../lib/errors.js";
-import { encrypt, keyedHash } from "../../lib/crypto.js";
+import { decrypt, encrypt, keyedHash, safeEqual } from "../../lib/crypto.js";
+import type { OtpSender } from "../../lib/sms.js";
 import type { GeoInfo } from "../../lib/geo.js";
 import { verifyCode } from "../codes/codes.js";
 import { serializeProduct } from "../products/routes.js";
@@ -82,6 +84,11 @@ export async function recordScan(code: string, ctx: ScanContext) {
         {},
         where ? [where] : [],
       );
+    }
+    if (verified.reason === "revoked_key" && verified.brandId) {
+      // The brand withdrew this key (e.g. it leaked), so its codes can't be trusted.
+      await ScanEvent.create({ brandId: verified.brandId, result: "revoked_key", deviceHash, ipHash, ...geoFields });
+      return { status: "invalid" as ScanStatus, reason: "revoked_key" as const };
     }
     return { status: "invalid" as ScanStatus };
   }
@@ -262,10 +269,18 @@ export function claimRewardsView(
   };
 }
 
+/** Phone verification settings, passed in from the app's dependencies. */
+export interface ClaimCtx {
+  pepper: string;
+  masterKey: string;
+  /** Texts one-time codes. Undefined or null: verification is off and numbers are trusted. */
+  otp?: OtpSender | null;
+}
+
 export async function claimUnit(
   code: string,
   input: { deviceId: string } & PhoneInput,
-  ctx: { geo: GeoInfo; pepper: string; masterKey: string },
+  ctx: ClaimCtx & { geo: GeoInfo },
 ) {
   const { unit, brand, batch, reward } = await loadGenuineUnit(code);
   if (batch.status === "recalled") throw badRequest("This batch was recalled and can't be claimed");
@@ -281,7 +296,10 @@ export async function claimUnit(
   ).lean();
   if (!claimed) throw conflict("This product was already claimed");
 
-  const customer = phone ? await registerCustomer(unit.brandId, phone, reward.loyaltyPoints, ctx) : null;
+  // With verification on, the pack is claimed now and the phone is attached once
+  // the shopper types the code we text them.
+  const verify = !!(phone && ctx.otp);
+  const customer = phone && !verify ? await registerCustomer(unit.brandId, phone, reward.loyaltyPoints, ctx) : null;
   const claim = await Claim.create({
     brandId: unit.brandId,
     unitId: unit._id,
@@ -292,25 +310,84 @@ export async function claimUnit(
       ? { phoneEnc: encrypt(phone, ctx.masterKey), phoneLast4: phone.slice(-4), consentAt: new Date(), customerId: customer._id }
       : {}),
   });
-  return { claimedAt: claimed.claimedAt, city: city ?? null, rewards: claimRewardsView(claim.toObject(), customer) };
+  const verification = verify
+    ? await startVerification({ unitId: unit._id, brandId: unit.brandId, brandName: brand.name, deviceHash, phone: phone! }, ctx).catch(
+        // The pack stays claimed; the shopper can ask for a new code from the page.
+        (err: unknown) => {
+          if (err instanceof HttpError) return { error: err.message };
+          throw err;
+        },
+      )
+    : null;
+  return {
+    claimedAt: claimed.claimedAt,
+    city: city ?? null,
+    rewards: claimRewardsView(claim.toObject(), customer),
+    verification,
+  };
+}
+
+async function loadOwnClaim(code: string, deviceId: string, pepper: string) {
+  const loaded = await loadGenuineUnit(code);
+  const deviceHash = keyedHash(`d:${deviceId}`, pepper);
+  if (!loaded.unit.claimedAt || loaded.unit.claimDeviceHash !== deviceHash) {
+    throw new HttpError(403, "Only the person who claimed this pack can register it", "forbidden");
+  }
+  return { ...loaded, deviceHash };
 }
 
 /**
  * Lets the shopper who claimed a unit add their phone afterwards, to activate the
- * warranty and collect points. Only the claiming device can do this, once.
+ * warranty and collect points. Only the claiming device can do this, once. With
+ * verification on, this texts a code and verifyClaim finishes the registration.
  */
-export async function registerClaim(
-  code: string,
-  input: { deviceId: string; phone: string; consent?: boolean },
-  ctx: { pepper: string; masterKey: string },
-) {
-  const { unit, brand, reward } = await loadGenuineUnit(code);
-  const deviceHash = keyedHash(`d:${input.deviceId}`, ctx.pepper);
-  if (!unit.claimedAt || unit.claimDeviceHash !== deviceHash) {
-    throw new HttpError(403, "Only the person who claimed this pack can register it", "forbidden");
-  }
+export async function registerClaim(code: string, input: { deviceId: string; phone: string; consent?: boolean }, ctx: ClaimCtx) {
+  const { unit, brand, reward, deviceHash } = await loadOwnClaim(code, input.deviceId, ctx.pepper);
   const phone = acceptPhone(input, !!brand.settings?.phoneCapture || needsRegistration(reward))!;
+  if (ctx.otp) {
+    if (await Claim.exists({ brandId: unit.brandId, unitId: unit._id, customerId: { $exists: true } })) {
+      throw conflict("This pack is already registered");
+    }
+    const verification = await startVerification(
+      { unitId: unit._id, brandId: unit.brandId, brandName: brand.name, deviceHash, phone },
+      ctx,
+    );
+    return { verification };
+  }
+  return { rewards: await attachPhone(unit, reward, phone, ctx) };
+}
 
+/** Checks the texted code and, if it matches, ties the phone and rewards to the claim. */
+export async function verifyClaim(code: string, input: { deviceId: string; challengeId: string; otp: string }, ctx: ClaimCtx) {
+  const { unit, reward, deviceHash } = await loadOwnClaim(code, input.deviceId, ctx.pepper);
+  if (!Types.ObjectId.isValid(input.challengeId)) throw badRequest("This code has expired. Ask for a new one.");
+  const challenge = await OtpChallenge.findOne({ _id: input.challengeId, unitId: unit._id, deviceHash, verifiedAt: { $exists: false } }).lean();
+  if (!challenge || challenge.expiresAt.getTime() < Date.now()) throw badRequest("This code has expired. Ask for a new one.");
+  if (challenge.attempts >= OTP_MAX_ATTEMPTS) {
+    throw new HttpError(429, "Too many wrong codes. Ask for a new one.", "otp_locked");
+  }
+  const ok = safeEqual(otpHash(String(challenge._id), input.otp, ctx.pepper), challenge.codeHash);
+  if (!ok) {
+    const after = await OtpChallenge.findOneAndUpdate({ _id: challenge._id }, { $inc: { attempts: 1 } }, { returnDocument: "after" }).lean();
+    const left = OTP_MAX_ATTEMPTS - (after?.attempts ?? OTP_MAX_ATTEMPTS);
+    throw badRequest(left > 0 ? `That code isn't right. ${left} ${left === 1 ? "try" : "tries"} left.` : "Too many wrong codes. Ask for a new one.");
+  }
+  // Single use: only one request can mark it verified.
+  const won = await OtpChallenge.findOneAndUpdate(
+    { _id: challenge._id, verifiedAt: { $exists: false } },
+    { $set: { verifiedAt: new Date() } },
+  ).lean();
+  if (!won) throw conflict("This pack is already registered");
+  const phone = decrypt(challenge.phoneEnc, ctx.masterKey);
+  return { rewards: await attachPhone(unit, reward, phone, ctx) };
+}
+
+async function attachPhone(
+  unit: { _id: Types.ObjectId; brandId: Types.ObjectId; claimedAt?: Date | null },
+  reward: Reward,
+  phone: string,
+  ctx: ClaimCtx,
+) {
   // Reserve the claim first so a double submit can't award points twice.
   const reserved = await Claim.findOneAndUpdate(
     { brandId: unit.brandId, unitId: unit._id, customerId: { $exists: false }, "rewards.registering": { $ne: true } },
@@ -319,7 +396,7 @@ export async function registerClaim(
   if (!reserved) throw conflict("This pack is already registered");
 
   const customer = await registerCustomer(unit.brandId, phone, reward.loyaltyPoints, ctx);
-  const granted = personalRewards(reward, true, unit.claimedAt);
+  const granted = personalRewards(reward, true, unit.claimedAt ?? new Date());
   const claim = await Claim.findOneAndUpdate(
     { _id: reserved._id },
     {
@@ -333,7 +410,86 @@ export async function registerClaim(
     },
     { returnDocument: "after" },
   ).lean();
-  return { rewards: claimRewardsView(claim!, customer) };
+  return claimRewardsView(claim!, customer);
+}
+
+const OTP_TTL_MS = 10 * 60 * 1000;
+const OTP_RESEND_MS = 30 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_MAX_SENDS_PER_HOUR = 5;
+
+function otpHash(challengeId: string, otp: string, pepper: string) {
+  return keyedHash(`otp:${challengeId}:${otp.replace(/\D/g, "")}`, pepper);
+}
+
+export interface VerificationView {
+  challengeId: string;
+  phoneLast4: string;
+  expiresAt: Date;
+  resendAfterSeconds: number;
+  /** Only with the console sender outside production, so the code can be tested locally. */
+  devCode?: string;
+}
+
+/**
+ * Texts a 6-digit code to the phone. Limits: one text per 30 seconds per pack,
+ * five per hour per phone number, five wrong guesses per code.
+ */
+async function startVerification(
+  target: { unitId: Types.ObjectId; brandId: Types.ObjectId; brandName: string; deviceHash: string; phone: string },
+  ctx: ClaimCtx,
+): Promise<VerificationView> {
+  const sender = ctx.otp!;
+  const now = Date.now();
+  const phoneHash = keyedHash(`p:${target.phone}`, ctx.pepper);
+
+  const last = await OtpChallenge.findOne({ unitId: target.unitId, deviceHash: target.deviceHash, verifiedAt: { $exists: false } })
+    .sort({ lastSentAt: -1 })
+    .lean();
+  if (last && now - last.lastSentAt.getTime() < OTP_RESEND_MS) {
+    const wait = Math.ceil((OTP_RESEND_MS - (now - last.lastSentAt.getTime())) / 1000);
+    throw new HttpError(429, `Please wait ${wait} seconds before asking for another code.`, "otp_wait");
+  }
+  const recent = await OtpChallenge.aggregate<{ sends: number }>([
+    { $match: { phoneHash, lastSentAt: { $gt: new Date(now - 60 * 60 * 1000) } } },
+    { $group: { _id: null, sends: { $sum: "$sends" } } },
+  ]);
+  if ((recent[0]?.sends ?? 0) >= OTP_MAX_SENDS_PER_HOUR) {
+    throw new HttpError(429, "Too many codes were sent to this number. Try again in an hour.", "otp_limit");
+  }
+
+  // One live code per pack and phone: a new request replaces the old one.
+  await OtpChallenge.deleteMany({ unitId: target.unitId, deviceHash: target.deviceHash, verifiedAt: { $exists: false } });
+  const otp = String(randomInt(0, 1_000_000)).padStart(6, "0");
+  const challenge = new OtpChallenge({
+    brandId: target.brandId,
+    unitId: target.unitId,
+    deviceHash: target.deviceHash,
+    phoneHash,
+    phoneEnc: encrypt(target.phone, ctx.masterKey),
+    phoneLast4: target.phone.slice(-4),
+    codeHash: "pending",
+    expiresAt: new Date(now + OTP_TTL_MS),
+    lastSentAt: new Date(now),
+    purgeAt: new Date(now + 24 * 60 * 60 * 1000),
+  });
+  challenge.codeHash = otpHash(String(challenge._id), otp, ctx.pepper);
+  await challenge.save();
+
+  try {
+    await sender.send(target.phone, otp, target.brandName);
+  } catch (err) {
+    await OtpChallenge.deleteOne({ _id: challenge._id });
+    console.error("OTP send failed:", err instanceof Error ? err.message : err);
+    throw new HttpError(502, "We couldn't send a text right now. Please try again in a minute.", "sms_failed");
+  }
+  return {
+    challengeId: String(challenge._id),
+    phoneLast4: challenge.phoneLast4,
+    expiresAt: challenge.expiresAt,
+    resendAfterSeconds: OTP_RESEND_MS / 1000,
+    ...(sender.revealsCode && process.env.NODE_ENV !== "production" ? { devCode: otp } : {}),
+  };
 }
 
 /** Rewards for the scan response: the offer, plus the claimer's own perks on their device. */
