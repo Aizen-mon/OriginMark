@@ -37,6 +37,31 @@ export default function Products() {
     }
   }
 
+  const details = (p: Product) =>
+    Object.entries(p.attributes)
+      .map(([k, v]) => `${k}: ${v}`)
+      .join(" · ");
+  const renderActions = (p: Product) =>
+    canEdit && (
+      <>
+        <Button
+          variant="ghost"
+          aria-label={`Edit ${p.name}`}
+          onClick={() =>
+            setDraft({
+              ...p,
+              attributes: Object.entries(p.attributes).map(([key, value]) => ({ key, value })).concat({ key: "", value: "" }),
+            })
+          }
+        >
+          <Pencil size={15} />
+        </Button>
+        <Button variant="ghost" aria-label={`Delete ${p.name}`} onClick={() => remove(p)}>
+          <Trash2 size={15} />
+        </Button>
+      </>
+    );
+
   return (
     <>
       <PageHeader
@@ -80,44 +105,45 @@ export default function Products() {
           </EmptyState>
         )}
         {data && data.products.length > 0 && (
-          <Table head={["Product", "SKU", "Category", "Details", "Claim rewards", ""]}>
-            {data.products.map((p) => (
-              <tr key={p.id}>
-                <Td>
-                  <div className="font-medium text-slate-900">{p.name}</div>
-                </Td>
-                <Td className="font-mono text-xs">{p.sku}</Td>
-                <Td>{p.category || "—"}</Td>
-                <Td className="text-xs text-slate-500">
-                  {Object.entries(p.attributes)
-                    .map(([k, v]) => `${k}: ${v}`)
-                    .join(" · ") || "—"}
-                </Td>
-                <Td className="text-xs">{rewardSummary(p.reward)}</Td>
-                <Td className="text-right whitespace-nowrap">
-                  {canEdit && (
-                    <>
-                      <Button
-                        variant="ghost"
-                        aria-label={`Edit ${p.name}`}
-                        onClick={() =>
-                          setDraft({
-                            ...p,
-                            attributes: Object.entries(p.attributes).map(([key, value]) => ({ key, value })).concat({ key: "", value: "" }),
-                          })
-                        }
-                      >
-                        <Pencil size={15} />
-                      </Button>
-                      <Button variant="ghost" aria-label={`Delete ${p.name}`} onClick={() => remove(p)}>
-                        <Trash2 size={15} />
-                      </Button>
-                    </>
-                  )}
-                </Td>
-              </tr>
-            ))}
-          </Table>
+          <>
+            <ul className="space-y-3 md:hidden">
+              {data.products.map((p) => (
+                <li key={p.id} className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="font-medium text-slate-900">{p.name}</div>
+                      <div className="mt-0.5 font-mono text-xs text-slate-400">
+                        {p.sku}
+                        {p.category ? ` · ${p.category}` : ""}
+                      </div>
+                    </div>
+                    <div className="-mt-1 -mr-2 flex shrink-0">{renderActions(p)}</div>
+                  </div>
+                  {Object.keys(p.attributes).length > 0 && <p className="mt-2 text-xs text-slate-500">{details(p)}</p>}
+                  <p className="mt-2 text-xs text-slate-700">
+                    <span className="text-slate-500">Rewards: </span>
+                    {rewardSummary(p.reward)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden md:block">
+              <Table head={["Product", "SKU", "Category", "Details", "Claim rewards", ""]}>
+                {data.products.map((p) => (
+                  <tr key={p.id}>
+                    <Td>
+                      <div className="font-medium text-slate-900">{p.name}</div>
+                    </Td>
+                    <Td className="font-mono text-xs">{p.sku}</Td>
+                    <Td>{p.category || "—"}</Td>
+                    <Td className="text-xs text-slate-500">{details(p) || "—"}</Td>
+                    <Td className="text-xs">{rewardSummary(p.reward)}</Td>
+                    <Td className="text-right whitespace-nowrap">{renderActions(p)}</Td>
+                  </tr>
+                ))}
+              </Table>
+            </div>
+          </>
         )}
       </div>
     </>

@@ -6,7 +6,7 @@ export interface Brand {
   slug: string;
   role: Role;
   openAlerts?: number;
-  settings: { phoneCapture: boolean; cityAlertThreshold: number };
+  settings: { phoneCapture: boolean; cityAlertThreshold: number; supportEmail?: string; supportPhone?: string };
 }
 
 export interface Reward {
@@ -98,7 +98,7 @@ export interface ClaimResult {
 
 export interface ScanResult {
   status: ScanStatus;
-  brand?: { name: string; phoneCapture: boolean };
+  brand?: { name: string; phoneCapture: boolean; support?: { email: string | null; phone: string | null } };
   product?: Omit<Product, "reward">;
   rewards?: { offer: RewardOffer | null; mine: MyRewards | null };
   batch?: { batchNumber: string; mfgDate: string | null; expiryDate: string | null; recalled: boolean };

@@ -111,6 +111,29 @@ Open http://localhost:5173/app, sign in, create a workspace, add a product, crea
 a batch and download the labels. Scan one with your phone (or open its link from
 the CSV) to see the shopper page.
 
+### Demo data
+
+To see the console as a busy brand would, seed a demo workspace owned by your
+Clerk user (find your `user_...` id under Users in the Clerk dashboard):
+
+```bash
+npm run seed:demo --workspace server -- --owner user_xxx          # add --reset to rebuild it
+```
+
+It creates "PureForm Nutrition", a supplement brand with 5 products, rewards, 6
+batches (one recalled) and about a month of scans from Indian cities, including
+claims, loyalty members, copied codes, scans after a claim and forged codes. Scans
+run through the real scan and claim services, so the alerts are the ones live
+traffic would raise. It refuses to run when `NODE_ENV=production`.
+
+### "Sign in required" after signing in
+
+The API checks each Clerk sign-in token against its own clock. If your computer's
+clock is off by more than a minute, tokens look expired or not yet valid and every
+console page says your session could not be verified. Turn on "Set time
+automatically" in your OS settings. For a machine whose clock you can't fix, raise
+`CLERK_CLOCK_SKEW_MS` in `server/.env` (default 60000, max 300000).
+
 ### Testing the camera scanner on your phone
 
 Browsers only allow the camera on https (or on `localhost`). To try the scanner

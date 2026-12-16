@@ -16,6 +16,8 @@ const schema = z.object({
   PUBLIC_SCAN_BASE_URL: z.url(),
   CLERK_PUBLISHABLE_KEY: z.string().optional(),
   CLERK_SECRET_KEY: z.string().optional(),
+  /** How far (ms) this server's clock may differ from Clerk's when checking sign-in tokens. */
+  CLERK_CLOCK_SKEW_MS: z.coerce.number().int().min(0).max(300_000).default(60_000),
   MASTER_ENCRYPTION_KEY: base64Key32,
   HASH_PEPPER: base64Key32,
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),

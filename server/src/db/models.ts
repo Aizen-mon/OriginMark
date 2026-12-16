@@ -17,6 +17,9 @@ const brandSchema = new Schema(
       phoneCapture: { type: Boolean, default: false },
       // How many distinct cities a single unit may appear in before raising an alert.
       cityAlertThreshold: { type: Number, default: 2, min: 2, max: 20 },
+      // Shown to shoppers on warning and recall pages so they know who to contact.
+      supportEmail: { type: String, default: "", maxlength: 200 },
+      supportPhone: { type: String, default: "", maxlength: 20 },
     },
   },
   opts,

@@ -169,7 +169,7 @@ export function batchRoutes(deps: AppDeps): Router {
     const batch = await Batch.findOneAndUpdate(
       { ...brandScope(req), _id: batchId(req.params.batchId) },
       { $set: { status: recalled ? "recalled" : "active" } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean();
     if (!batch) throw notFound("Batch");
     res.json({ batch: serializeBatch(batch) });
@@ -181,7 +181,7 @@ export function batchRoutes(deps: AppDeps): Router {
     const batch = await Batch.findOneAndUpdate(
       { ...brandScope(req), _id: batchId(req.params.batchId) },
       { $set: { rewardOverride } },
-      { new: true },
+      { returnDocument: "after" },
     ).lean();
     if (!batch) throw notFound("Batch");
     res.json({ batch: serializeBatch(batch) });

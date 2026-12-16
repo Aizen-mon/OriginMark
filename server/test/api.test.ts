@@ -44,7 +44,11 @@ describe("security foundation", () => {
   });
 
   it("requires sign-in for brand APIs", async () => {
-    await api.get("/api/me/brands").expect(401);
+    const anon = await api.get("/api/me/brands").expect(401);
+    expect(anon.body.error.message).toBe("Sign in required");
+    // A token was sent but rejected (expired, or the clock is off): say so instead of "sign in".
+    const rejected = await api.get("/api/me/brands").set("authorization", "Bearer stale").expect(401);
+    expect(rejected.body.error.message).toMatch(/date and time/);
   });
 
   it("allows the configured origin and refuses others", async () => {
@@ -305,6 +309,28 @@ describe("optional phone capture", () => {
 
     const csv = (await api.get(`/api/brands/${brand.id}/customers/export.csv`).set(as(ALICE)).expect(200)).text;
     expect(csv).toContain("'+919876543210"); // decrypted, with the CSV formula guard
+  });
+});
+
+describe("brand support contact", () => {
+  it("is validated, saved, and shown to shoppers on the scan page", async () => {
+    const { brand, batch } = await setupBrand();
+    const [code] = await codesFor(brand.id, batch.id);
+    await api.patch(`/api/brands/${brand.id}`).set(as(ALICE)).send({ supportEmail: "not-an-email" }).expect(400);
+    await api.patch(`/api/brands/${brand.id}`).set(as(ALICE)).send({ supportPhone: "call me" }).expect(400);
+    await api.patch(`/api/brands/${brand.id}`).set(as(BOB)).send({ supportEmail: "care@acme.example" }).expect(404);
+    await api
+      .patch(`/api/brands/${brand.id}`)
+      .set(as(ALICE))
+      .send({ supportEmail: "care@acme.example", supportPhone: "+91 80 4000 1234" })
+      .expect(200);
+
+    const scan = (await api.post("/api/public/scans").send({ code, deviceId: "deviceAAAAAAAAAAAAAA" }).expect(200)).body;
+    expect(scan.brand.support).toEqual({ email: "care@acme.example", phone: "+91 80 4000 1234" });
+
+    await api.patch(`/api/brands/${brand.id}`).set(as(ALICE)).send({ supportEmail: "" }).expect(200);
+    const again = (await api.post("/api/public/scans").send({ code, deviceId: "deviceAAAAAAAAAAAAAA" }).expect(200)).body;
+    expect(again.brand.support.email).toBeNull();
   });
 });
 

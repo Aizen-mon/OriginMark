@@ -10,7 +10,7 @@ async function main() {
   await connectDb(env.MONGODB_URI);
   const app = createApp({
     env,
-    auth: clerkAuthProvider(env.CLERK_PUBLISHABLE_KEY, env.CLERK_SECRET_KEY),
+    auth: clerkAuthProvider(env.CLERK_PUBLISHABLE_KEY, env.CLERK_SECRET_KEY, env.CLERK_CLOCK_SKEW_MS),
     geo: makeGeoResolver(env.GEO_PROVIDER),
   });
   app.listen(env.PORT, () => {

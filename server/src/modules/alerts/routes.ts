@@ -56,7 +56,7 @@ export function alertRoutes(): Router {
     const id = String(req.params.alertId);
     if (!Types.ObjectId.isValid(id)) throw notFound("Alert");
     const { status } = body(req, z.object({ status: z.enum(["open", "acknowledged"]) }));
-    const alert = await Alert.findOneAndUpdate({ ...brandScope(req), _id: id }, { $set: { status } }, { new: true }).lean();
+    const alert = await Alert.findOneAndUpdate({ ...brandScope(req), _id: id }, { $set: { status } }, { returnDocument: "after" }).lean();
     if (!alert) throw notFound("Alert");
     res.json({ ok: true, status: alert.status });
   });
