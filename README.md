@@ -81,6 +81,20 @@ of codes are stored. `SMS_PROVIDER` picks the sender:
 | `twilio` | Other countries. `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_FROM` (a number or Messaging Service SID). |
 | `off` | No verification: rewards are granted as soon as a number is entered. |
 
+### Follow-ups (SMS and WhatsApp)
+
+Brands can set up automatic messages to buyers who registered a claim with their phone and agreed to be contacted. The console's **Follow-ups** page has three starting templates: a thank-you, a reorder reminder N days after the claim, and a warning N days before the warranty ends.
+
+- Placeholders: `{product}`, `{brand}`, `{points}`, `{link}`, `{warranty_until}`. A stop link is added to every message, and one tap on it stops all follow-ups from that brand.
+- Messages only go out between 9 am and 8 pm (`FOLLOWUP_TIMEZONE`, default `Asia/Kolkata`). Each buyer gets at most one follow-up every two days. The same follow-up is never sent twice for a claim, even with several API servers running.
+- The API sends due follow-ups every 10 minutes. Admins can also press **Send due now** or send a test to their own number.
+- Providers (`MESSAGING_PROVIDER`):
+  - `console` logs messages locally.
+  - `twilio` sends SMS through `TWILIO_FROM` and/or WhatsApp through `TWILIO_WHATSAPP_FROM`, with a Content SID for WhatsApp templates.
+  - `meta` uses the WhatsApp Cloud API.
+  - `off` disables follow-ups.
+- WhatsApp only lets a business start a chat with a template Meta has approved. Create the template with the variables `{{1}}` product, `{{2}}` brand, `{{3}}` points, `{{4}}` link and `{{5}}` stop link. SMS in India also needs DLT-registered templates with your provider.
+
 ### Team and signing keys
 
 **Invites.** Owners invite teammates by email from Settings, as admin or viewer.
@@ -231,5 +245,4 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 ## Not in v1 (planned)
 
 - Blockchain anchoring and AI fraud scoring (deliberately left out for now)
-- SMS/WhatsApp follow-ups to consented customers
 - Redeeming loyalty points (today brands see balances and export them)

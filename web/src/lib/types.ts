@@ -120,3 +120,28 @@ export interface ScanResult {
   claim?: { claimedAt: string; city: string | null } | null;
   canClaim?: boolean;
 }
+
+export type FollowUpChannel = "sms" | "whatsapp";
+
+export interface FollowUpRule {
+  id: string;
+  name: string;
+  enabled: boolean;
+  trigger: "after_claim" | "before_warranty_end";
+  days: number;
+  channel: FollowUpChannel;
+  message: string;
+  linkUrl: string;
+  productIds: string[];
+  waTemplate: { name: string; contentSid: string; language: string };
+  sent: number;
+  failed: number;
+}
+
+export interface FollowUpsData {
+  provider: { name: string; channels: FollowUpChannel[] } | null;
+  timeZone: string;
+  summary: { reachable: number; optedOut: number; sent30: number; failed30: number };
+  rules: FollowUpRule[];
+  recent: { id: string; ruleName: string; channel: FollowUpChannel; status: "sending" | "sent" | "failed"; error: string | null; phone: string | null; at: string }[];
+}

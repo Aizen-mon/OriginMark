@@ -204,6 +204,9 @@ const customerSchema = new Schema(
     claims: { type: Number, default: 0 },
     consentAt: { type: Date, required: true },
     lastClaimAt: Date,
+    // Set when the shopper uses the stop link in a follow-up; no more follow-ups after that.
+    optedOutAt: Date,
+    lastMessageAt: Date,
   },
   opts,
 );
@@ -254,6 +257,48 @@ const inviteSchema = new Schema(
   opts,
 );
 
+/** A follow-up the brand sends to consented customers, e.g. "reorder reminder 25 days after claim". */
+const followUpRuleSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true, index: true },
+    name: { type: String, required: true, maxlength: 80 },
+    enabled: { type: Boolean, default: false },
+    trigger: { type: String, enum: ["after_claim", "before_warranty_end"], required: true },
+    days: { type: Number, required: true, min: 0, max: 730 },
+    channel: { type: String, enum: ["sms", "whatsapp"], required: true },
+    message: { type: String, required: true, maxlength: 480 },
+    linkUrl: { type: String, default: "", maxlength: 500 },
+    // Empty means every product.
+    productIds: { type: [Schema.Types.ObjectId], default: [] },
+    // WhatsApp needs a template approved by Meta: its name (Meta) or Content SID (Twilio).
+    waTemplate: {
+      name: { type: String, default: "", maxlength: 120 },
+      contentSid: { type: String, default: "", maxlength: 64 },
+      language: { type: String, default: "en", maxlength: 10 },
+    },
+    createdBy: { type: String, required: true },
+  },
+  opts,
+);
+
+/** One follow-up sent (or tried) for one claim. Unique per rule and claim, so nothing is sent twice. */
+const followUpSendSchema = new Schema(
+  {
+    brandId: { type: Schema.Types.ObjectId, ref: "Brand", required: true },
+    ruleId: { type: Schema.Types.ObjectId, ref: "FollowUpRule", required: true },
+    claimId: { type: Schema.Types.ObjectId, ref: "Claim", required: true },
+    customerId: { type: Schema.Types.ObjectId, ref: "Customer", required: true },
+    channel: { type: String, enum: ["sms", "whatsapp"], required: true },
+    status: { type: String, enum: ["sending", "sent", "failed"], required: true },
+    error: { type: String, maxlength: 300 },
+    providerId: String,
+    phoneLast4: String,
+  },
+  opts,
+);
+followUpSendSchema.index({ ruleId: 1, claimId: 1 }, { unique: true });
+followUpSendSchema.index({ brandId: 1, createdAt: -1 });
+
 export const Brand = mongoose.model("Brand", brandSchema);
 export const Membership = mongoose.model("Membership", membershipSchema);
 export const SigningKey = mongoose.model("SigningKey", signingKeySchema);
@@ -266,6 +311,8 @@ export const Claim = mongoose.model("Claim", claimSchema);
 export const Customer = mongoose.model("Customer", customerSchema);
 export const OtpChallenge = mongoose.model("OtpChallenge", otpChallengeSchema);
 export const Invite = mongoose.model("Invite", inviteSchema);
+export const FollowUpRule = mongoose.model("FollowUpRule", followUpRuleSchema);
+export const FollowUpSend = mongoose.model("FollowUpSend", followUpSendSchema);
 
 export type BrandDoc = InferSchemaType<typeof brandSchema> & { _id: Types.ObjectId };
 export type Role = "owner" | "admin" | "viewer";

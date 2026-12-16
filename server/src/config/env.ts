@@ -41,6 +41,22 @@ const schema = z.object({
   /** A Twilio phone number (+1...) or Messaging Service SID (MG...). */
   TWILIO_FROM: z.string().optional(),
 
+  /**
+   * Follow-up messages to shoppers who agreed to be contacted.
+   *   console  log them on the server (local development)
+   *   twilio   SMS (TWILIO_FROM) and/or WhatsApp (TWILIO_WHATSAPP_FROM)
+   *   meta     WhatsApp Cloud API with approved templates
+   *   off      no follow-ups
+   */
+  MESSAGING_PROVIDER: z.enum(["console", "twilio", "meta", "off"]).default("console"),
+  /** Twilio WhatsApp sender, e.g. whatsapp:+14155238886. */
+  TWILIO_WHATSAPP_FROM: z.string().optional(),
+  WHATSAPP_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v23.0"),
+  /** Follow-ups are only sent between 9 am and 8 pm in this time zone. */
+  FOLLOWUP_TIMEZONE: z.string().default("Asia/Kolkata"),
+
   /** How invite emails are sent: console logs them (local), resend sends them. */
   EMAIL_PROVIDER: z.enum(["console", "resend"]).default("console"),
   RESEND_API_KEY: z.string().optional(),
@@ -68,6 +84,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (env.SMS_PROVIDER === "console") {
       throw new Error("SMS_PROVIDER=console only logs codes. Use msg91 or twilio in production (or off to skip verification)");
     }
+    if (env.MESSAGING_PROVIDER === "console") {
+      throw new Error("MESSAGING_PROVIDER=console only logs messages. Use twilio or meta in production (or off)");
+    }
     if (env.CORS_ORIGINS.includes("*")) {
       throw new Error("CORS_ORIGINS must list explicit origins in production");
     }
@@ -78,6 +97,16 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
   };
   if (env.SMS_PROVIDER === "msg91") need(["MSG91_AUTH_KEY", "MSG91_TEMPLATE_ID"], "SMS_PROVIDER=msg91");
   if (env.SMS_PROVIDER === "twilio") need(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM"], "SMS_PROVIDER=twilio");
+  if (env.MESSAGING_PROVIDER === "twilio") {
+    need(["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN"], "MESSAGING_PROVIDER=twilio");
+    if (!env.TWILIO_FROM && !env.TWILIO_WHATSAPP_FROM) throw new Error("TWILIO_FROM or TWILIO_WHATSAPP_FROM required when MESSAGING_PROVIDER=twilio");
+  }
+  if (env.MESSAGING_PROVIDER === "meta") need(["WHATSAPP_TOKEN", "WHATSAPP_PHONE_NUMBER_ID"], "MESSAGING_PROVIDER=meta");
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: env.FOLLOWUP_TIMEZONE });
+  } catch {
+    throw new Error(`FOLLOWUP_TIMEZONE: unknown time zone ${env.FOLLOWUP_TIMEZONE}`);
+  }
   if (env.EMAIL_PROVIDER === "resend") need(["RESEND_API_KEY", "EMAIL_FROM"], "EMAIL_PROVIDER=resend");
   return env;
 }

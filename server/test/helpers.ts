@@ -9,6 +9,7 @@ import type { AuthProvider } from "../src/middleware/auth.js";
 import type { GeoInfo } from "../src/lib/geo.js";
 import type { OtpSender } from "../src/lib/sms.js";
 import type { EmailMessage, Mailer } from "../src/lib/email.js";
+import type { Messenger, OutboundMessage } from "../src/lib/messaging.js";
 
 export const testEnv = loadEnv({
   NODE_ENV: "test",
@@ -35,10 +36,14 @@ export const fakeAuth: AuthProvider = {
 export const outbox = {
   sms: [] as { to: string; code: string }[],
   email: [] as EmailMessage[],
+  messages: [] as OutboundMessage[],
   failSms: false,
+  failMessages: false,
   clear() {
     this.sms.length = 0;
     this.email.length = 0;
+    this.messages.length = 0;
+    this.failMessages = false;
     this.failSms = false;
   },
 };
@@ -54,6 +59,17 @@ export const testMailer: Mailer = {
   name: "test",
   async send(msg) {
     outbox.email.push(msg);
+  },
+};
+
+/** Captures follow-ups. SMS only, so WhatsApp rules show the "can't send" path. */
+export const testMessenger: Messenger = {
+  name: "test",
+  channels: ["sms"],
+  async send(msg) {
+    if (outbox.failMessages) throw new Error("provider down");
+    outbox.messages.push(msg);
+    return { id: `t${outbox.messages.length}` };
   },
 };
 
@@ -87,7 +103,7 @@ export async function closeTestDb() {
 
 export function makeApp(limits?: RateLimits, opts: { otp?: boolean } = {}) {
   const app = createApp(
-    { env: testEnv, auth: fakeAuth, geo: fakeGeo, otp: opts.otp ? testOtp : null, mailer: testMailer },
+    { env: testEnv, auth: fakeAuth, geo: fakeGeo, otp: opts.otp ? testOtp : null, mailer: testMailer, messenger: testMessenger },
     limits ?? { publicPerMinute: 10_000, apiPerMinute: 10_000 },
   );
   return supertest(app);
