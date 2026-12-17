@@ -4,6 +4,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import "./index.css";
 import Landing from "./pages/Landing";
 import ScanPage from "./pages/ScanPage";
+import StopPage from "./pages/StopPage";
 import { Spinner } from "./components/ui";
 import { NotFound } from "./components/NotFound";
 
@@ -31,6 +32,7 @@ createRoot(document.getElementById("root")!).render(
           }
         />
         <Route path="/s/:code" element={<ScanPage />} />
+        <Route path="/stop/:token" element={<StopPage />} />
         <Route
           path="/app/*"
           element={

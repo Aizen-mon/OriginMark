@@ -24,6 +24,8 @@ import {
   Brand,
   Claim,
   Customer,
+  FollowUpRule,
+  FollowUpSend,
   Membership,
   Product,
   PurchaseReport,
@@ -226,7 +228,7 @@ async function main() {
     if (!reset) throw new Error(`Demo brand already exists (slug ${DEMO_SLUG}). Re-run with --reset to rebuild it.`);
     const brandId = existing._id;
     await Promise.all(
-      [Membership, SigningKey, Product, Batch, Unit, ScanEvent, Alert, Claim, Customer, Seller, PurchaseReport, ReceiptImage].map((m) =>
+      [Membership, SigningKey, Product, Batch, Unit, ScanEvent, Alert, Claim, Customer, Seller, PurchaseReport, ReceiptImage, FollowUpRule, FollowUpSend].map((m) =>
         (m as unknown as mongoose.Model<unknown>).deleteMany({ brandId }),
       ),
     );
@@ -461,6 +463,32 @@ async function main() {
     if (++done % 100 === 0) console.log(`  ${done}/${steps.length}`);
   }
 
+  // Two follow-ups to start from: a thank-you that's on, and a reorder nudge left paused.
+  await FollowUpRule.create([
+    {
+      brandId,
+      name: "Thank you",
+      enabled: true,
+      trigger: "after_claim",
+      days: 1,
+      channel: "sms",
+      message: "Thanks for choosing {brand}! Your {product} is genuine and you have {points} points. Tips and offers: {link}",
+      linkUrl: "https://pureform.example/welcome",
+      createdBy: owner,
+    },
+    {
+      brandId,
+      name: "Reorder reminder",
+      enabled: false,
+      trigger: "after_claim",
+      days: 25,
+      channel: "whatsapp",
+      message: "Running low on {product}? Reorder from the official {brand} store and use your {points} points: {link}",
+      linkUrl: "https://pureform.example/reorder",
+      waTemplate: { name: "reorder_reminder", contentSid: "", language: "en" },
+      createdBy: owner,
+    },
+  ]);
   // The brand has already confirmed its own stores.
   await Seller.updateMany(
     { brandId, name: { $in: ["PureForm Official", "PureForm Nutrition Store", "pureform.example"] } },

@@ -87,17 +87,26 @@ describe("environment", () => {
   it("requires Clerk keys and explicit origins in production", () => {
     expect(() => loadEnv({ ...good, NODE_ENV: "production" })).toThrow(/CLERK/);
     expect(() =>
-      loadEnv({ ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", SMS_PROVIDER: "off", CORS_ORIGINS: "*" }),
+      loadEnv({ ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", SMS_PROVIDER: "off", MESSAGING_PROVIDER: "off", CORS_ORIGINS: "*" }),
     ).toThrow(/CORS_ORIGINS/);
   });
 
   it("refuses the console SMS sender in production and checks provider keys", () => {
-    const prod = { ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk" };
+    const prod = { ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", MESSAGING_PROVIDER: "off" };
     expect(() => loadEnv(prod)).toThrow(/SMS_PROVIDER=console/);
     expect(() => loadEnv({ ...prod, SMS_PROVIDER: "msg91" })).toThrow(/MSG91_AUTH_KEY, MSG91_TEMPLATE_ID/);
     expect(() => loadEnv({ ...prod, SMS_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "AC1" })).toThrow(/TWILIO_AUTH_TOKEN/);
     expect(() => loadEnv({ ...good, EMAIL_PROVIDER: "resend" })).toThrow(/RESEND_API_KEY/);
     expect(loadEnv({ ...prod, SMS_PROVIDER: "msg91", MSG91_AUTH_KEY: "k", MSG91_TEMPLATE_ID: "t" }).SMS_PROVIDER).toBe("msg91");
+  });
+
+  it("checks follow-up messaging settings", () => {
+    const prod = { ...good, NODE_ENV: "production", CLERK_SECRET_KEY: "sk", CLERK_PUBLISHABLE_KEY: "pk", SMS_PROVIDER: "off" };
+    expect(() => loadEnv(prod)).toThrow(/MESSAGING_PROVIDER=console/);
+    expect(() => loadEnv({ ...good, MESSAGING_PROVIDER: "meta" })).toThrow(/WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID/);
+    expect(() => loadEnv({ ...good, MESSAGING_PROVIDER: "twilio", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" })).toThrow(/TWILIO_WHATSAPP_FROM/);
+    expect(() => loadEnv({ ...good, FOLLOWUP_TIMEZONE: "Mars/Base" })).toThrow(/unknown time zone/);
+    expect(loadEnv({ ...good, MESSAGING_PROVIDER: "meta", WHATSAPP_TOKEN: "t", WHATSAPP_PHONE_NUMBER_ID: "1" }).WHATSAPP_API_VERSION).toBe("v23.0");
   });
 });
 

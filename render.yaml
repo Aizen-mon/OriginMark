@@ -37,6 +37,9 @@ services:
         sync: false
       - key: MSG91_TEMPLATE_ID
         sync: false
+      # Switch to twilio or meta once your sender and templates are approved.
+      - key: MESSAGING_PROVIDER
+        value: "off"
       - key: EMAIL_PROVIDER
         value: resend
       - key: RESEND_API_KEY
