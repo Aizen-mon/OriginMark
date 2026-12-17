@@ -1,6 +1,6 @@
 import { useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router";
-import { Boxes, FileDown, FileSpreadsheet, Gift, Package, Plus, Upload, X } from "lucide-react";
+import { Boxes, FileDown, FileSpreadsheet, Gauge, Gift, Package, Plus, Upload, X } from "lucide-react";
 import { RewardFields, rewardSummary } from "@/components/RewardFields";
 import { Badge, Button, Card, EmptyState, ErrorNote, Field, Input, PageHeader, Select, Table, TableSkeleton, Td } from "@/components/ui";
 import { useApi } from "@/lib/api";
@@ -26,6 +26,7 @@ export default function Batches() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [editingReward, setEditingReward] = useState<Batch | null>(null);
+  const [editingMarkets, setEditingMarkets] = useState<Batch | null>(null);
 
   const [batchData, productData] = data ?? [];
   const products = productData?.products ?? [];
@@ -69,6 +70,14 @@ export default function Batches() {
       ) : (
         "—"
       )}
+      <div className="mt-1 text-slate-500">
+        Sold in {b.markets.length ? b.markets.join(", ") : "anywhere"}
+        {canEdit && (
+          <button className="ml-1 text-brand-700 underline" onClick={() => setEditingMarkets(b)}>
+            Edit
+          </button>
+        )}
+      </div>
     </>
   );
   const renderRewards = (b: Batch) => (
@@ -92,6 +101,13 @@ export default function Batches() {
   const renderStatus = (b: Batch) => (
     <>
       {b.status === "recalled" ? <Badge tone="red">Recalled</Badge> : <Badge tone="green">Active</Badge>}
+      {!!b.unitsHighRisk && (
+        <Link to={`${base}/alerts`} className="mt-1 block" title="Packs with at least one high-risk scan">
+          <Badge tone="red">
+            <Gauge size={11} /> {b.unitsHighRisk} high risk
+          </Badge>
+        </Link>
+      )}
       {canEdit && (
         <button className="mt-1 block text-xs text-slate-500 underline" onClick={() => toggleRecall(b)}>
           {b.status === "recalled" ? "Undo recall" : "Recall"}
@@ -163,6 +179,15 @@ export default function Batches() {
           <ImportBatches
             onDone={async (saved) => {
               setMode("none");
+              if (saved) await reload();
+            }}
+          />
+        )}
+        {editingMarkets && (
+          <BatchMarkets
+            batch={editingMarkets}
+            onDone={async (saved) => {
+              setEditingMarkets(null);
               if (saved) await reload();
             }}
           />
@@ -272,6 +297,7 @@ function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved
     quantity: 100,
     mfgDate: "",
     expiryDate: "",
+    markets: "",
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -281,7 +307,7 @@ function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved
     setBusy(true);
     setError(null);
     try {
-      await api.send("POST", `/brands/${brand.id}/batches`, form);
+      await api.send("POST", `/brands/${brand.id}/batches`, { ...form, markets: splitMarkets(form.markets) });
       onDone(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the batch");
@@ -334,6 +360,9 @@ function CreateBatch({ products, onDone }: { products: Product[]; onDone: (saved
           </Field>
           <Field label="Best before (optional)">
             <Input type="date" value={form.expiryDate} onChange={(e) => setForm({ ...form, expiryDate: e.target.value })} />
+          </Field>
+          <Field label="Sold in (optional)" hint="Country codes, states or cities. Scans elsewhere raise the risk score.">
+            <Input value={form.markets} onChange={(e) => setForm({ ...form, markets: e.target.value })} placeholder="IN" maxLength={400} />
           </Field>
         </div>
         <ErrorNote message={error} />
@@ -450,6 +479,52 @@ function BatchReward({ batch, productReward, onDone }: { batch: Batch; productRe
         <ErrorNote message={error} />
         <Button type="submit" disabled={busy}>
           {busy ? "Saving…" : "Save rewards"}
+        </Button>
+      </form>
+    </Card>
+  );
+}
+
+function splitMarkets(text: string): string[] {
+  return [...new Set(text.split(/[,\n]/).map((m) => m.trim()).filter(Boolean))];
+}
+
+function BatchMarkets({ batch, onDone }: { batch: Batch; onDone: (saved: boolean) => void }) {
+  const { brand } = useBrand();
+  const api = useApi();
+  const [text, setText] = useState(batch.markets.join(", "));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      await api.send("PUT", `/brands/${brand.id}/batches/${batch.id}/markets`, { markets: splitMarkets(text) });
+      onDone(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <form onSubmit={save} className="max-w-xl space-y-3">
+        <div className="flex items-center justify-between">
+          <h2 className="font-semibold">Where batch {batch.batchNumber} is sold</h2>
+          <Button type="button" variant="ghost" onClick={() => onDone(false)} aria-label="Close">
+            <X size={16} />
+          </Button>
+        </div>
+        <Field label="Markets" hint="Country codes (IN), states (Maharashtra) or cities, separated by commas. Leave empty for anywhere.">
+          <Input value={text} onChange={(e) => setText(e.target.value)} placeholder="IN" maxLength={400} autoFocus />
+        </Field>
+        <ErrorNote message={error} />
+        <Button type="submit" disabled={busy}>
+          {busy ? "Saving…" : "Save markets"}
         </Button>
       </form>
     </Card>

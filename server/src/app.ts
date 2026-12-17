@@ -14,6 +14,7 @@ import { alertRoutes } from "./modules/alerts/routes.js";
 import { customerRoutes } from "./modules/customers/routes.js";
 import { inviteRoutes } from "./modules/invites/routes.js";
 import { keyRoutes } from "./modules/keys/routes.js";
+import { riskRoutes } from "./modules/risk/routes.js";
 import { insightsRoutes } from "./modules/insights/routes.js";
 import { sellerReportRoutes, sellerRoutes } from "./modules/sellers/routes.js";
 import { sellerTriageRoutes } from "./modules/sellers/triageRoutes.js";
@@ -83,6 +84,7 @@ export function createApp(deps: AppDeps, limits: RateLimits = defaultLimits) {
   api.use("/brands/:brandId/batches", batchRoutes(deps));
   api.use("/brands/:brandId/dashboard", dashboardRoutes());
   api.use("/brands/:brandId/alerts", alertRoutes());
+  api.use("/brands/:brandId/risk", riskRoutes());
   api.use("/brands/:brandId/customers", customerRoutes(deps));
   api.use("/brands/:brandId/insights", insightsRoutes(deps, limits.insightsPerMinute));
   api.use("/brands/:brandId/sellers/triage", sellerTriageRoutes(deps, limits.triagePerMinute));

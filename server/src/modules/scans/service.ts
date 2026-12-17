@@ -4,6 +4,8 @@ import { Alert, Batch, Brand, Claim, Customer, OtpChallenge, Product, ScanEvent,
 import { conflict, badRequest, HttpError } from "../../lib/errors.js";
 import { decrypt, encrypt, keyedHash, safeEqual } from "../../lib/crypto.js";
 import type { OtpSender } from "../../lib/sms.js";
+import { rulesModel, type RiskModel } from "../risk/model.js";
+import { scanFeatures } from "../risk/features.js";
 import type { GeoInfo } from "../../lib/geo.js";
 import { verifyCode } from "../codes/codes.js";
 import { serializeProduct } from "../products/routes.js";
@@ -30,6 +32,10 @@ export interface ScanContext {
   ip?: string;
   geo: GeoInfo;
   pepper: string;
+  /** Scores fraud risk; defaults to the built-in rules. */
+  risk?: RiskModel;
+  /** Clock override for replaying history (demo seed, tests). */
+  now?: Date;
 }
 
 /** Repeat scans from the same device within this window don't count again. */
@@ -43,16 +49,23 @@ function cityLabel(g: { city?: string | null; country?: string | null }): string
 
 async function raiseAlert(
   brandId: Types.ObjectId,
-  type: "multi_city" | "post_claim_scan" | "forged_code",
+  type: "multi_city" | "post_claim_scan" | "forged_code" | "high_risk",
   message: string,
   refs: { unitId?: Types.ObjectId; batchId?: Types.ObjectId; productId?: Types.ObjectId },
   cities: string[],
+  risk?: { score: number; reasons: string[] },
 ) {
-  // One open alert per unit and type; later scans just add cities to it.
+  // One open alert per unit and type; later scans just add cities and reasons to it.
   if (refs.unitId) {
     await Alert.findOneAndUpdate(
       { brandId, unitId: refs.unitId, type, status: "open" },
-      { $setOnInsert: { brandId, type, ...refs }, $set: { message }, $addToSet: { cities: { $each: cities } } },
+      {
+        $setOnInsert: { brandId, type, ...refs },
+        // Reasons describe the latest scan, which carries the fullest picture.
+        $set: { message, ...(risk ? { reasons: risk.reasons } : {}) },
+        $addToSet: { cities: { $each: cities } },
+        ...(risk ? { $max: { riskScore: risk.score } } : {}),
+      },
       { upsert: true },
     );
     return;
@@ -76,7 +89,7 @@ export async function recordScan(code: string, ctx: ScanContext) {
   const verified = await verifyCode(code);
   if (!verified.ok) {
     if (verified.reason === "bad_signature" && verified.brandId) {
-      await ScanEvent.create({ brandId: verified.brandId, result: "invalid_signature", deviceHash, ipHash, ...geoFields });
+      await ScanEvent.create({ brandId: verified.brandId, result: "invalid_signature", deviceHash, ipHash, ...geoFields, at: ctx.now ?? new Date() });
       await raiseAlert(
         verified.brandId,
         "forged_code",
@@ -87,7 +100,7 @@ export async function recordScan(code: string, ctx: ScanContext) {
     }
     if (verified.reason === "revoked_key" && verified.brandId) {
       // The brand withdrew this key (e.g. it leaked), so its codes can't be trusted.
-      await ScanEvent.create({ brandId: verified.brandId, result: "revoked_key", deviceHash, ipHash, ...geoFields });
+      await ScanEvent.create({ brandId: verified.brandId, result: "revoked_key", deviceHash, ipHash, ...geoFields, at: ctx.now ?? new Date() });
       return { status: "invalid" as ScanStatus, reason: "revoked_key" as const };
     }
     return { status: "invalid" as ScanStatus };
@@ -103,9 +116,10 @@ export async function recordScan(code: string, ctx: ScanContext) {
   ]);
   if (!brand || !batch || !product) return { status: "invalid" as ScanStatus };
 
-  const previous = await ScanEvent.find({ unitId: unit._id }).sort({ at: -1 }).limit(20).lean();
+  const now = ctx.now ?? new Date();
+  const previous = await ScanEvent.find({ unitId: unit._id, at: { $lte: now } }).sort({ at: -1 }).limit(50).lean();
   const isDuplicateOfLast =
-    !!deviceHash && previous[0]?.deviceHash === deviceHash && Date.now() - previous[0].at.getTime() < DEDUPE_MS;
+    !!deviceHash && previous[0]?.deviceHash === deviceHash && now.getTime() - previous[0].at.getTime() < DEDUPE_MS;
 
   const claimedByThisDevice = !!unit.claimedAt && !!deviceHash && unit.claimDeviceHash === deviceHash;
   const cities = new Set(unit.cities);
@@ -121,6 +135,32 @@ export async function recordScan(code: string, ctx: ScanContext) {
   else status = "repeat_scan";
 
   if (!isDuplicateOfLast) {
+    const features = await scanFeatures({
+      brandId: unit.brandId,
+      unitId: unit._id,
+      previous,
+      cities: cities.size,
+      cityThreshold: threshold,
+      claimedByOther: !!unit.claimedAt && !claimedByThisDevice,
+      markets: batch.markets ?? [],
+      mfgDate: batch.mfgDate,
+      geo: ctx.geo,
+      deviceHash,
+      ipHash,
+      now,
+    });
+    const last = previous[0];
+    const risk = await (ctx.risk ?? rulesModel).assess(features, {
+      where,
+      previousWhere: last ? cityLabel({ city: last.city, country: last.country }) : undefined,
+      claimWhere: unit.claimCity ?? undefined,
+      markets: batch.markets ?? [],
+    });
+    // A clean-looking scan with strong fraud signals (say, impossible travel) is
+    // shown to the shopper as suspicious.
+    if (risk.level === "high" && (status === "first_scan" || status === "repeat_scan")) status = "suspicious";
+    const reasons = risk.signals.map((s) => s.reason);
+
     const result = status === "claimed_by_you" ? "repeat_scan" : status;
     await ScanEvent.create({
       brandId: unit.brandId,
@@ -131,17 +171,28 @@ export async function recordScan(code: string, ctx: ScanContext) {
       deviceHash,
       ipHash,
       ...geoFields,
+      at: now,
+      risk: { score: risk.score, level: risk.level, signals: risk.signals.map((s) => s.id), model: risk.model },
+      features,
     });
-    const now = new Date();
     await Unit.updateOne(
       { _id: unit._id },
       {
         $inc: { scanCount: 1 },
-        $set: { lastScanAt: now },
+        $set: {
+          lastScanAt: now,
+          ...(risk.score > 0 && risk.score >= (unit.riskScore ?? 0) ? { riskReasons: reasons } : {}),
+        },
         $min: { firstScanAt: now },
+        $max: { riskScore: risk.score },
         ...(where ? { $addToSet: { cities: where } } : {}),
       },
     );
+    // The alert's own message already states its main signal, so list the others.
+    const alertRisk = (skip?: string) => ({
+      score: risk.score,
+      reasons: risk.signals.filter((x) => x.id !== skip).map((x) => x.reason),
+    });
     const refs = { unitId: unit._id, batchId: unit.batchId, productId: unit.productId };
     if (status === "already_claimed") {
       await raiseAlert(
@@ -150,14 +201,25 @@ export async function recordScan(code: string, ctx: ScanContext) {
         `Unit #${unit.seq} of batch ${batch.batchNumber} was scanned${where ? ` in ${where}` : ""} after a customer claimed it${unit.claimCity ? ` in ${unit.claimCity}` : ""}.`,
         refs,
         [unit.claimCity, where].filter((c): c is string => !!c),
+        alertRisk("post_claim"),
       );
-    } else if (status === "suspicious") {
+    } else if (status === "suspicious" && cities.size >= threshold) {
       await raiseAlert(
         unit.brandId,
         "multi_city",
         `Unit #${unit.seq} of batch ${batch.batchNumber} has been scanned in ${cities.size} cities.`,
         refs,
         [...cities],
+        alertRisk("multi_city"),
+      );
+    } else if (risk.level === "high" && status !== "recalled") {
+      await raiseAlert(
+        unit.brandId,
+        "high_risk",
+        `Unit #${unit.seq} of batch ${batch.batchNumber}: ${risk.signals[0]?.reason ?? "unusual scan pattern"}`,
+        refs,
+        where ? [where] : [],
+        alertRisk(risk.signals[0]?.id),
       );
     }
   }
@@ -184,7 +246,7 @@ export async function recordScan(code: string, ctx: ScanContext) {
     unit: {
       seq: unit.seq,
       scanCount: unit.scanCount + (isDuplicateOfLast ? 0 : 1),
-      firstScanAt: unit.firstScanAt ?? new Date(),
+      firstScanAt: unit.firstScanAt ?? now,
     },
     // Only coarse location and time of earlier scans are public, never device or IP data.
     previousScans: previous

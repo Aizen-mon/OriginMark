@@ -6,6 +6,7 @@ import { clerkAuthProvider } from "./middleware/auth.js";
 import { makeGeoResolver } from "./lib/geo.js";
 import { makeOtpSender } from "./lib/sms.js";
 import { makeMailer } from "./lib/email.js";
+import { httpRiskModel, rulesModel } from "./modules/risk/model.js";
 import { makeAiClient } from "./lib/ai.js";
 
 async function main() {
@@ -18,6 +19,7 @@ async function main() {
     geo: makeGeoResolver(env.GEO_PROVIDER),
     otp: makeOtpSender(env),
     mailer: makeMailer(env),
+    risk: env.RISK_MODEL_URL ? httpRiskModel(env.RISK_MODEL_URL) : rulesModel,
     ai,
   });
   console.log(`Phone verification: ${env.SMS_PROVIDER}. Invite email: ${env.EMAIL_PROVIDER}.`);
