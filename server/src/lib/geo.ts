@@ -40,8 +40,24 @@ export function geoFromHeaders(req: Request): GeoInfo {
   };
 }
 
+/**
+ * Location passed on by the Cloudflare Pages proxy (functions/api). Only safe when
+ * EDGE_PROXY_SECRET is set, so requests that skip the proxy are refused.
+ */
+export function geoFromEdge(req: Request): GeoInfo {
+  return {
+    city: header(req, "x-edge-city"),
+    region: header(req, "x-edge-region"),
+    country: header(req, "x-edge-country"),
+    lat: num(header(req, "x-edge-lat"), -90, 90),
+    lng: num(header(req, "x-edge-lng"), -180, 180),
+  };
+}
+
 export type GeoResolver = (req: Request) => GeoInfo;
 
-export function makeGeoResolver(provider: "headers" | "none"): GeoResolver {
-  return provider === "headers" ? geoFromHeaders : () => ({});
+export function makeGeoResolver(provider: "headers" | "edge" | "none"): GeoResolver {
+  if (provider === "headers") return geoFromHeaders;
+  if (provider === "edge") return geoFromEdge;
+  return () => ({});
 }

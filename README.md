@@ -301,14 +301,56 @@ codes, recalls, phone capture with consent, and dashboard aggregates.
 
 ## Deploying
 
+### Deploying for free (Cloudflare Pages + Render + MongoDB Atlas)
+
+| Part | Host | Free plan notes |
+|---|---|---|
+| Website | Cloudflare Pages | Unlimited static traffic; `/api` calls run a small Pages Function (100,000 a day free). |
+| API | Render (`render.yaml`) | Sleeps after 15 minutes idle; the next request waits about a minute. 750 hours a month. |
+| Database | MongoDB Atlas M0 | 512 MB. |
+
+The browser only talks to the website. `functions/api/[[path]].ts` forwards every
+`/api` request to Render and adds the visitor's IP and city (from Cloudflare), so the
+scan map, rate limits and duplicate-scan checks work as they would behind a CDN. It
+also sends `EDGE_PROXY_SECRET`; with that set, the API refuses requests that skip the
+proxy (except `/api/health`).
+
+1. **Atlas**: create an M0 cluster (AWS, Singapore), a database user, and allow
+   access from `0.0.0.0/0` (Render's free plan has no fixed IP). Copy the
+   connection string and add the database name, e.g. `.../originmark?retryWrites=true&w=majority`.
+2. **Render**: New > Blueprint, pick this repository. Fill in `MONGODB_URI`, the
+   Clerk keys, `EDGE_PROXY_SECRET` (`openssl rand -base64 32`), and the website
+   address for `CORS_ORIGINS` and `PUBLIC_SCAN_BASE_URL`.
+3. **Cloudflare Pages**: connect the repository with root directory `/` (the repo
+   root, so `functions/` is found), build command `npm run build --workspace web`,
+   output directory `web/dist`. Variables: `VITE_CLERK_PUBLISHABLE_KEY`,
+   `MONGOMS_DISABLE_POSTINSTALL=1`, and as encrypted secrets `API_ORIGIN` (the Render
+   URL) and `EDGE_PROXY_SECRET` (same value as on Render). Leave `VITE_API_URL` empty.
+4. **Optional, keep it awake**: add a repository variable `KEEPALIVE_URL` =
+   `https://<site>/api/health`. `.github/workflows/keepalive.yml` then pings it every
+   10 minutes, which keeps one free Render service awake within its 750 hours.
+
+What the free setup leaves out, and how to turn it on later:
+
+- **Insights assistant** (`AI_PROVIDER=off`): the Ollama model needs ~8 GB RAM, more
+  than any free server. The chat is hidden; seller triage uses its built-in rules.
+- **Phone codes before rewards** (`SMS_PROVIDER=off`): set `msg91` or `twilio` with keys.
+- **Invite emails** (`EMAIL_PROVIDER=console`): the owner gets the invite link to
+  share. Set `resend` once a domain is verified there.
+- **Clerk**: development keys work on a `*.pages.dev` address (100-user cap,
+  "Development mode" badge). Production keys need a domain you own.
+
+### Other hosts
+
 - **Web**: any static host. `web/vercel.json` is ready for Vercel (set the root
   directory to `web`, and `VITE_API_URL` to your API URL).
-- **API**: `render.yaml` is a ready Render blueprint. Any Node host works (Railway, Fly.io…): `npm ci && npm run build
+- **API**: any Node host works (Railway, Fly.io…): `npm ci --include=dev && npm run build
   --workspace server`, then `npm start --workspace server`. Set
   `NODE_ENV=production` and all variables from `server/.env.example`.
 - **Scan locations** come from CDN geo headers. Put the API behind Cloudflare
-  (enable "Add visitor location headers") or Vercel; otherwise scans are recorded
-  as "Unknown location" and the map stays empty.
+  (enable "Add visitor location headers") or Vercel, or use the Pages proxy above
+  (`GEO_PROVIDER=edge`); otherwise scans are recorded as "Unknown location" and the
+  map stays empty.
 
 ## Not in v1 (planned)
 

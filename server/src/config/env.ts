@@ -21,7 +21,19 @@ const schema = z.object({
   MASTER_ENCRYPTION_KEY: base64Key32,
   HASH_PEPPER: base64Key32,
   TRUST_PROXY: z.coerce.number().int().min(0).default(0),
-  GEO_PROVIDER: z.enum(["headers", "none"]).default("headers"),
+  /**
+   * Where scan location comes from.
+   *   headers  CDN geo headers (Cloudflare "visitor location headers", Vercel, App Engine)
+   *   edge     the Cloudflare Pages proxy in functions/api (needs EDGE_PROXY_SECRET)
+   *   none     don't record location
+   */
+  GEO_PROVIDER: z.enum(["headers", "edge", "none"]).default("headers"),
+  /**
+   * Shared secret between the Cloudflare Pages proxy (functions/api) and this API.
+   * When set, every request except /api/health must come through the proxy, which
+   * passes the visitor's IP and location. Generate with: openssl rand -base64 32
+   */
+  EDGE_PROXY_SECRET: z.string().min(32, "must be at least 32 characters").optional(),
 
   /** Web app origin for links in emails (invites). Defaults to PUBLIC_SCAN_BASE_URL. */
   APP_BASE_URL: z.url().optional(),
@@ -93,6 +105,9 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
     if (env.CORS_ORIGINS.includes("*")) {
       throw new Error("CORS_ORIGINS must list explicit origins in production");
     }
+  }
+  if (env.GEO_PROVIDER === "edge" && !env.EDGE_PROXY_SECRET) {
+    throw new Error("EDGE_PROXY_SECRET is required when GEO_PROVIDER=edge");
   }
   const need = (keys: (keyof Env)[], why: string) => {
     const missing = keys.filter((k) => !env[k]);

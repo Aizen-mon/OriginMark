@@ -1,0 +1,23 @@
+name: Keep API awake
+
+# Render's free plan sleeps after 15 minutes without traffic, and the next visitor
+# waits about a minute. This pings the live site every 10 minutes to keep it awake.
+# Turn it on by adding a repository variable KEEPALIVE_URL, e.g.
+# https://originmark.pages.dev/api/health (Settings > Secrets and variables > Actions > Variables).
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    if: ${{ vars.KEEPALIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping health check
+        env:
+          URL: ${{ vars.KEEPALIVE_URL }}
+        run: curl --fail --silent --show-error --max-time 120 --retry 2 --retry-delay 10 "$URL"

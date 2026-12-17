@@ -5,6 +5,7 @@ import { rateLimit } from "express-rate-limit";
 import { HttpError } from "./lib/errors.js";
 import { errorHandler, notFoundHandler } from "./middleware/errors.js";
 import { requireUser } from "./middleware/auth.js";
+import { edgeProxy } from "./middleware/edgeProxy.js";
 import { brandRoutes } from "./modules/brands/routes.js";
 import { productRoutes } from "./modules/products/routes.js";
 import { batchRoutes } from "./modules/batches/routes.js";
@@ -52,11 +53,15 @@ export function createApp(deps: AppDeps, limits: RateLimits = defaultLimits) {
     }),
   );
 
-  app.use(express.json({ limit: "600kb" }));
-
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, app: deps.env.APP_NAME });
   });
+
+  // Behind the Cloudflare Pages proxy: refuse requests that skip it, and take the
+  // visitor's IP from it. Health checks above stay open for Render and uptime pings.
+  if (deps.env.EDGE_PROXY_SECRET) app.use(edgeProxy(deps.env.EDGE_PROXY_SECRET));
+
+  app.use(express.json({ limit: "600kb" }));
 
   const limiter = (limit: number, key?: (req: Request) => string) =>
     rateLimit({
