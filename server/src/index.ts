@@ -8,6 +8,7 @@ import { makeOtpSender } from "./lib/sms.js";
 import { makeMailer } from "./lib/email.js";
 import { makeMessenger } from "./lib/messaging.js";
 import { runFollowUps } from "./modules/followups/service.js";
+import { httpRiskModel, rulesModel } from "./modules/risk/model.js";
 import { makeAiClient } from "./lib/ai.js";
 
 async function main() {
@@ -22,6 +23,7 @@ async function main() {
     otp: makeOtpSender(env),
     mailer: makeMailer(env),
     messenger,
+    risk: env.RISK_MODEL_URL ? httpRiskModel(env.RISK_MODEL_URL) : rulesModel,
     ai,
   });
   console.log(`Phone verification: ${env.SMS_PROVIDER}. Invite email: ${env.EMAIL_PROVIDER}. Follow-ups: ${env.MESSAGING_PROVIDER}.`);

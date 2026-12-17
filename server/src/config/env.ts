@@ -56,6 +56,11 @@ const schema = z.object({
   WHATSAPP_API_VERSION: z.string().regex(/^v\d+\.\d+$/).default("v23.0"),
   /** Follow-ups are only sent between 9 am and 8 pm in this time zone. */
   FOLLOWUP_TIMEZONE: z.string().default("Asia/Kolkata"),
+  /**
+   * Optional fraud model endpoint. Gets {"features": {...}} per scan and answers
+   * {"score": 0..1}; the built-in rules are used if it's unset, slow or down.
+   */
+  RISK_MODEL_URL: z.url().optional(),
 
   /** How invite emails are sent: console logs them (local), resend sends them. */
   EMAIL_PROVIDER: z.enum(["console", "resend"]).default("console"),

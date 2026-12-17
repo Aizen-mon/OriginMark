@@ -96,6 +96,9 @@ const batchSchema = new Schema(
     status: { type: String, enum: ["active", "recalled"], default: "active" },
     // When set, replaces the product's reward for units in this batch.
     rewardOverride: { type: rewardSchema, default: null },
+    // Where this batch is meant to be sold: country codes ("IN"), regions or cities.
+    // Scans elsewhere add risk (diverted or grey-market stock). Empty: anywhere.
+    markets: { type: [String], default: [] },
     createdBy: { type: String, required: true },
   },
   opts,
@@ -119,6 +122,9 @@ const unitSchema = new Schema(
     claimedAt: Date,
     claimCity: String,
     claimDeviceHash: String,
+    // Highest risk seen on any scan of this unit, and why.
+    riskScore: { type: Number, default: 0 },
+    riskReasons: { type: [String], default: [] },
   },
   { timestamps: false },
 );
@@ -143,11 +149,23 @@ const scanEventSchema = new Schema(
     lng: Number,
     deviceHash: String,
     ipHash: String,
+    // Fraud risk of this scan: 0..100, which signals fired, and the inputs, kept so a
+    // model can be trained on them later (see the risk training export).
+    risk: {
+      score: Number,
+      level: { type: String, enum: ["low", "medium", "high"] },
+      signals: [String],
+      model: String,
+    },
+    features: { type: Schema.Types.Mixed },
   },
   { timestamps: false },
 );
 scanEventSchema.index({ brandId: 1, at: -1 });
 scanEventSchema.index({ unitId: 1, at: -1 });
+scanEventSchema.index({ brandId: 1, deviceHash: 1, at: -1 });
+scanEventSchema.index({ brandId: 1, ipHash: 1, result: 1, at: -1 });
+scanEventSchema.index({ brandId: 1, "risk.level": 1, at: -1 });
 
 const alertSchema = new Schema(
   {
@@ -155,10 +173,17 @@ const alertSchema = new Schema(
     unitId: { type: Schema.Types.ObjectId, ref: "Unit" },
     batchId: { type: Schema.Types.ObjectId, ref: "Batch" },
     productId: { type: Schema.Types.ObjectId, ref: "Product" },
-    type: { type: String, enum: ["multi_city", "post_claim_scan", "forged_code"], required: true },
+    type: { type: String, enum: ["multi_city", "post_claim_scan", "forged_code", "high_risk"], required: true },
     message: { type: String, required: true },
     cities: { type: [String], default: [] },
     status: { type: String, enum: ["open", "acknowledged"], default: "open" },
+    riskScore: { type: Number, default: 0 },
+    reasons: { type: [String], default: [] },
+    // The brand's verdict after looking into it. These labels are what a fraud
+    // model would learn from.
+    resolution: { type: String, enum: ["confirmed_fake", "false_alarm", null], default: null },
+    resolvedBy: String,
+    resolvedAt: Date,
   },
   opts,
 );

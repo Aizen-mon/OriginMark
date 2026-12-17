@@ -7,6 +7,7 @@ import {
   Boxes,
   CheckCircle2,
   Circle,
+  Gauge,
   Gift,
   Package,
   QrCode,
@@ -14,12 +15,12 @@ import {
   ShieldAlert,
   ShieldX,
 } from "lucide-react";
-import { Button, Card, CardTitle, ErrorNote, PageHeader, Select, Skeleton, Stat, cx } from "@/components/ui";
+import { Badge, Button, Card, CardTitle, ErrorNote, PageHeader, Select, Skeleton, Stat, cx } from "@/components/ui";
 import { HotspotMap } from "@/components/HotspotMap";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
 import { timeAgo } from "@/lib/format";
-import type { Alert, Dashboard as DashboardData } from "@/lib/types";
+import type { Alert, Dashboard as DashboardData, RiskSummary } from "@/lib/types";
 import { useBrand } from "./BrandLayout";
 
 const GREEN = "#047857";
@@ -119,7 +120,75 @@ function Onboarding({ totals, base }: { totals: DashboardData["totals"]; base: s
   );
 }
 
-const alertIcon = { multi_city: AlertTriangle, post_claim_scan: ShieldAlert, forged_code: ShieldX };
+const alertIcon = { multi_city: AlertTriangle, post_claim_scan: ShieldAlert, forged_code: ShieldX, high_risk: Gauge };
+
+/** Where the fraud risk is: levels, top reasons and riskiest batches. */
+function RiskCard({ risk, base }: { risk: RiskSummary; base: string }) {
+  const total = risk.levels.low + risk.levels.medium + risk.levels.high;
+  const pct = (n: number) => (total ? (n / total) * 100 : 0);
+  return (
+    <Card>
+      <CardTitle
+        action={
+          <Link to={`${base}/alerts`} className="text-xs font-medium text-brand-700 hover:underline">
+            Review alerts
+          </Link>
+        }
+      >
+        Fraud risk
+      </CardTitle>
+      {total === 0 ? (
+        <p className="py-8 text-center text-sm text-slate-500">No scans in this period yet.</p>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <div className="flex h-2.5 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+              <div className="bg-brand-600" style={{ width: `${pct(risk.levels.low)}%` }} />
+              <div className="bg-amber-400" style={{ width: `${pct(risk.levels.medium)}%` }} />
+              <div className="bg-red-500" style={{ width: `${pct(risk.levels.high)}%` }} />
+            </div>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
+              <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-brand-600" />{risk.levels.low.toLocaleString()} low</span>
+              <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />{risk.levels.medium.toLocaleString()} medium</span>
+              <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />{risk.levels.high.toLocaleString()} high</span>
+            </div>
+          </div>
+          {risk.signals.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs font-medium text-slate-500">Top reasons</div>
+              <ul className="space-y-1.5">
+                {risk.signals.slice(0, 5).map((s) => (
+                  <li key={s.id} className="flex justify-between gap-3 text-sm">
+                    <span className="text-slate-700">{s.label}</span>
+                    <span className="tabular-nums text-slate-500">{s.scans}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {risk.batches.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs font-medium text-slate-500">Riskiest batches</div>
+              <ul className="space-y-1.5">
+                {risk.batches.map((b) => (
+                  <li key={b.batchId} className="flex items-center justify-between gap-3 text-sm">
+                    <Link to={`${base}/batches`} className="font-mono text-xs text-slate-800 hover:underline">
+                      {b.batchNumber}
+                    </Link>
+                    <span className="flex gap-1.5">
+                      {b.high > 0 && <Badge tone="red">{b.high} high</Badge>}
+                      {b.medium > 0 && <Badge tone="amber">{b.medium} medium</Badge>}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </Card>
+  );
+}
 
 function DashboardSkeleton() {
   return (
@@ -146,11 +215,12 @@ export default function Dashboard() {
       Promise.all([
         api.get<DashboardData>(`/brands/${brand.id}/dashboard?days=${days}`),
         api.get<{ alerts: Alert[] }>(`/brands/${brand.id}/alerts?status=open`),
+        api.get<RiskSummary>(`/brands/${brand.id}/risk/summary?days=${days}`),
       ]),
     [brand.id, days],
   );
 
-  const [d, alertData] = data ?? [];
+  const [d, alertData, risk] = data ?? [];
   const series = useMemo(() => (d ? fillDays(d.byDay, days) : []), [d, days]);
   const cityData = d?.byCity.map((c) => ({ ...c, normal: c.scans - c.warnings })) ?? [];
 
@@ -229,7 +299,7 @@ export default function Dashboard() {
                       </Link>
                     }
                   >
-                    Duplicate alerts
+                    Open alerts
                   </CardTitle>
                   {alertData?.alerts.length ? (
                     <ul className="-mx-2 space-y-1">
@@ -265,7 +335,7 @@ export default function Dashboard() {
                 </Card>
               </div>
 
-              <div className="grid gap-6 lg:grid-cols-2">
+              <div className="grid gap-6 lg:grid-cols-2 xl:grid-cols-3">
                 <Card>
                   <CardTitle>Scans over time</CardTitle>
                   <ResponsiveContainer width="100%" height={240}>
@@ -338,6 +408,7 @@ export default function Dashboard() {
                     </div>
                   )}
                 </Card>
+                {risk && <RiskCard risk={risk} base={base} />}
               </div>
             </>
           )}

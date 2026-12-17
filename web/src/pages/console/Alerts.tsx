@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { AlertTriangle, Check, ChevronDown, ChevronUp, MapPin, RotateCcw, ShieldAlert, ShieldX, ShieldCheck } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ChevronUp, Gauge, MapPin, RotateCcw, ShieldAlert, ShieldX, ShieldCheck, ThumbsUp, X } from "lucide-react";
 import { Badge, Button, Card, EmptyState, ErrorNote, PageHeader, Select, Spinner, TableSkeleton } from "@/components/ui";
 import { useApi } from "@/lib/api";
 import { useData } from "@/lib/useData";
@@ -11,7 +11,18 @@ const typeLabel: Record<Alert["type"], { label: string; tone: "amber" | "red" }>
   multi_city: { label: "Seen in several cities", tone: "amber" },
   post_claim_scan: { label: "Scanned after claim", tone: "red" },
   forged_code: { label: "Forged code", tone: "red" },
+  high_risk: { label: "High risk", tone: "red" },
 };
+
+export function RiskBadge({ score }: { score: number }) {
+  if (!score) return null;
+  const tone = score >= 60 ? "red" : score >= 30 ? "amber" : "slate";
+  return (
+    <Badge tone={tone}>
+      <Gauge size={11} /> Risk {score}
+    </Badge>
+  );
+}
 
 export default function Alerts() {
   const { brand, canEdit } = useBrand();
@@ -20,9 +31,9 @@ export default function Alerts() {
   const { data, error, loading, reload } = useData(() => api.get<{ alerts: Alert[] }>(`/brands/${brand.id}/alerts?status=${status}`), [brand.id, status]);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  async function setAlertStatus(a: Alert, next: Alert["status"]) {
+  async function update(a: Alert, change: { status?: Alert["status"]; resolution?: Alert["resolution"] }) {
     try {
-      await api.send("PATCH", `/brands/${brand.id}/alerts/${a.id}`, { status: next });
+      await api.send("PATCH", `/brands/${brand.id}/alerts/${a.id}`, change);
       await reload();
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "Couldn't update");
@@ -32,8 +43,8 @@ export default function Alerts() {
   return (
     <>
       <PageHeader
-        title="Duplicate alerts"
-        subtitle="Raised when a code is scanned after it was claimed, shows up in several cities, or carries a forged signature."
+        title="Alerts"
+        subtitle="Raised when a code is scanned after it was claimed, shows up in several cities, travels impossibly fast, turns up outside its market, or carries a forged signature. Your verdicts teach the risk score what fake looks like."
         actions={
           <Select value={status} onChange={(e) => setStatus(e.target.value as typeof status)} className="w-40" aria-label="Filter">
             <option value="open">Open</option>
@@ -53,18 +64,28 @@ export default function Alerts() {
           </EmptyState>
         )}
         {data?.alerts.map((a) => (
-          <AlertCard key={a.id} alert={a} canEdit={canEdit} onStatus={(s) => setAlertStatus(a, s)} />
+          <AlertCard key={a.id} alert={a} canEdit={canEdit} onChange={(c) => update(a, c)} />
         ))}
       </div>
     </>
   );
 }
 
-function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boolean; onStatus: (s: Alert["status"]) => void }) {
+function AlertCard({
+  alert: a,
+  canEdit,
+  onChange,
+}: {
+  alert: Alert;
+  canEdit: boolean;
+  onChange: (c: { status?: Alert["status"]; resolution?: Alert["resolution"] }) => void;
+}) {
   const { brand } = useBrand();
   const api = useApi();
   const [open, setOpen] = useState(false);
-  const [history, setHistory] = useState<{ scans: { at: string; result: string; city: string | null; country: string | null }[] } | null>(null);
+  const [history, setHistory] = useState<{
+    scans: { at: string; result: string; city: string | null; country: string | null; risk: number | null }[];
+  } | null>(null);
   const t = typeLabel[a.type];
 
   async function toggle() {
@@ -78,7 +99,7 @@ function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boo
         <div className="flex gap-3">
           {a.type === "forged_code" ? (
             <ShieldX className="mt-0.5 shrink-0 text-red-600" size={18} />
-          ) : a.type === "post_claim_scan" ? (
+          ) : a.type === "post_claim_scan" || a.type === "high_risk" ? (
             <ShieldAlert className="mt-0.5 shrink-0 text-red-600" size={18} />
           ) : (
             <AlertTriangle className="mt-0.5 shrink-0 text-amber-600" size={18} />
@@ -86,10 +107,23 @@ function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boo
           <div>
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={t.tone}>{t.label}</Badge>
+              <RiskBadge score={a.riskScore} />
+              {a.resolution === "confirmed_fake" && <Badge tone="red">Confirmed fake</Badge>}
+              {a.resolution === "false_alarm" && <Badge tone="green">False alarm</Badge>}
               {a.productName && <span className="text-sm text-slate-500">{a.productName}</span>}
               <span className="text-xs text-slate-400">{timeAgo(a.updatedAt)}</span>
             </div>
             <p className="mt-1 text-sm text-slate-800">{a.message}</p>
+            {a.reasons.length > 0 && (
+              <ul className="mt-2 space-y-1">
+                {a.reasons.slice(0, 4).map((r) => (
+                  <li key={r} className="flex gap-2 text-xs text-slate-600">
+                    <span className="mt-1.5 h-1 w-1 flex-none rounded-full bg-slate-400" />
+                    {r}
+                  </li>
+                ))}
+              </ul>
+            )}
             {a.cities.length > 0 && (
               <div className="mt-2 flex flex-wrap gap-1.5">
                 {a.cities.map((c) => (
@@ -107,13 +141,23 @@ function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boo
               Scan history {open ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
             </Button>
           )}
+          {canEdit && a.status === "open" && a.type !== "forged_code" && (
+            <>
+              <Button variant="secondary" onClick={() => onChange({ resolution: "confirmed_fake" })} title="You checked and it's a counterfeit or copied label">
+                <X size={14} /> Confirm fake
+              </Button>
+              <Button variant="secondary" onClick={() => onChange({ resolution: "false_alarm" })} title="It's genuine, e.g. a shopper who travelled">
+                <ThumbsUp size={14} /> False alarm
+              </Button>
+            </>
+          )}
           {canEdit &&
             (a.status === "open" ? (
-              <Button variant="secondary" onClick={() => onStatus("acknowledged")}>
+              <Button variant="ghost" onClick={() => onChange({ status: "acknowledged" })}>
                 <Check size={14} /> Acknowledge
               </Button>
             ) : (
-              <Button variant="ghost" onClick={() => onStatus("open")}>
+              <Button variant="ghost" onClick={() => onChange({ status: "open", resolution: null })}>
                 <RotateCcw size={14} /> Reopen
               </Button>
             ))}
@@ -128,7 +172,10 @@ function AlertCard({ alert: a, canEdit, onStatus }: { alert: Alert; canEdit: boo
               {history.scans.map((s, i) => (
                 <li key={i} className="flex justify-between gap-4">
                   <span>{place(s.city, s.country)}</span>
-                  <span className="text-slate-500">{s.result.replace(/_/g, " ")}</span>
+                  <span className="text-slate-500">
+                    {s.result.replace(/_/g, " ")}
+                    {s.risk ? ` · risk ${s.risk}` : ""}
+                  </span>
                   <span className="text-slate-500">{formatDateTime(s.at)}</span>
                 </li>
               ))}

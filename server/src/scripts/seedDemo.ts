@@ -103,12 +103,12 @@ function pickCity(except?: City[]): City {
   }
 }
 
-function geo(c: City): GeoInfo {
+function geo(c: City, country = "IN"): GeoInfo {
   // Jitter within a few km so the hotspot map shows a spread, not a single dot.
   return {
     city: c.city,
     region: c.region,
-    country: "IN",
+    country,
     lat: +(c.lat + (rand() - 0.5) * 0.08).toFixed(4),
     lng: +(c.lng + (rand() - 0.5) * 0.08).toFixed(4),
   };
@@ -205,7 +205,7 @@ const PHONES = Array.from({ length: 45 }, (_, i) => `+9190000${String(10001 + i 
 // ---------------------------------------------------------------------------
 // Event plan
 
-type Step = { at: number; run: () => Promise<void> };
+type Step = { at: number; code?: string; run: () => Promise<void> };
 
 function arg(name: string): string | undefined {
   const i = process.argv.indexOf(name);
@@ -271,6 +271,8 @@ async function main() {
         mfgDate: mfg,
         expiryDate: addMonths(mfg, b.shelfMonths),
         rewardOverride: b.rewardOverride ?? null,
+        // Every batch is made for India; scans abroad suggest diverted stock.
+        markets: ["IN"],
       },
       owner,
       env.MASTER_ENCRYPTION_KEY,
@@ -302,15 +304,18 @@ async function main() {
     return at < now - 60_000 ? at : null;
   };
 
-  const scan = (code: string, at: number, city: City, device: string): Step => ({
+  const scan = (code: string, at: number, city: City, device: string, country?: string): Step => ({
     at,
+    code,
     run: async () => {
-      await recordScan(code, { deviceId: device, geo: geo(city), pepper: env.HASH_PEPPER });
+      // Replay at the story's time so risk signals (travel speed, bursts) see real gaps.
+      await recordScan(code, { deviceId: device, geo: geo(city, country), pepper: env.HASH_PEPPER, now: new Date(at) });
       await settleTimes(at);
     },
   });
   const claim = (code: string, at: number, city: City, device: string, phone?: string): Step => ({
     at,
+    code,
     run: async () => {
       await claimUnit(code, { deviceId: device, ...(phone ? { phone, consent: true } : {}) }, {
         geo: geo(city),
@@ -395,7 +400,8 @@ async function main() {
         for (let i = 0; i < 2 + Math.floor(rand() * 3) && t !== null; i++) {
           const c = pickCity(seen);
           seen.push(c);
-          t = later(t, 4, 72);
+          // The first copied label turns up in two cities within the hour: impossible travel.
+          t = copied === 1 ? later(t, 0.3, 0.9) : later(t, 4, 72);
           const holder = deviceId();
           if (push(t, (at) => scan(u.code, at, c, holder)) && chance(0.6)) {
             push(later(t!, 0.01, 0.1), (at) => report(u.code, at, c, holder, badShop()));
@@ -431,6 +437,11 @@ async function main() {
       }
     }
   }
+
+  // Diverted stock: a few packs meant for India are scanned in Dubai.
+  const DUBAI: City = { city: "Dubai", region: "Dubai", lat: 25.2048, lng: 55.2708, weight: 0 };
+  const chocolate = units[0]!.filter((u) => !steps.some((s) => s.code === u.code)).slice(0, 4);
+  for (const u of chocolate) steps.push(scan(u.code, when(now - 12 * DAY), DUBAI, deviceId(), "AE"));
 
   // A handful of forged codes: the brand's key id with a made-up signature.
   const kid = (await SigningKey.findOne({ brandId }).lean())!.kid;

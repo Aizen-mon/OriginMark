@@ -42,13 +42,19 @@ export interface Batch {
   rewardOverride: Reward | null;
   unitsScanned: number;
   unitsClaimed: number;
+  unitsHighRisk?: number;
+  maxRisk?: number;
+  markets: string[];
   createdAt: string;
 }
 
 export interface Alert {
   id: string;
-  type: "multi_city" | "post_claim_scan" | "forged_code";
+  type: "multi_city" | "post_claim_scan" | "forged_code" | "high_risk";
   status: "open" | "acknowledged";
+  riskScore: number;
+  reasons: string[];
+  resolution: "confirmed_fake" | "false_alarm" | null;
   message: string;
   cities: string[];
   productName: string | null;
@@ -56,6 +62,12 @@ export interface Alert {
   unitId: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface RiskSummary {
+  levels: { low: number; medium: number; high: number };
+  signals: { id: string; label: string; scans: number }[];
+  batches: { batchId: string; batchNumber: string; scans: number; high: number; medium: number; avgScore: number }[];
 }
 
 export interface Dashboard {
